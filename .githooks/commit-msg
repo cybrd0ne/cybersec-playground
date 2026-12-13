@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+#
+# git commit-msg hook (docs/process/git-workflow.md). Installed with
+# `make install-hooks`.
+#
+#   1. The subject line is a conventional commit. Merge, revert, fixup and
+#      squash subjects written by git pass.
+#   2. The Harness-CI-Pass trailer is the hook's to write, never a person's or
+#      an agent's: every line shaped like it is removed from the message, then
+#      the real one is added when the tree being committed carries a fresh pass
+#      stamp (tools/harness/ci-stamp.sh). No stamp, no trailer; the commit is
+#      never blocked for that.
+set -euo pipefail
+
+msg="${1:?commit message file}"
+
+subject="$(sed -n '/^[^#]/{p;q;}' "${msg}")"
+case "${subject}" in
+  Merge\ * | Revert\ * | fixup!\ * | squash!\ * | amend!\ *) ;;
+  *)
+    types="${HARNESS_COMMIT_TYPES:-feat|fix|docs|refactor|test|chore|security|perf|build|ci|style|revert}"
+    if [[ ! "${subject}" =~ ^(${types})(\([a-z0-9._/-]+\))?!?:\ .+ ]]; then
+      printf 'commit-msg: the subject is not a conventional commit:\n  %s\n' "${subject}" >&2
+      printf '  expected: <type>(<scope>): <what changed>, type one of: %s\n' "${types//|/, }" >&2
+      exit 1
+    fi
+    ;;
+esac
+
+# From here on nothing blocks the commit.
+tmp="$(mktemp "${TMPDIR:-/tmp}/commit-msg-hook.XXXXXX")" || exit 0
+trap 'rm -f -- "${tmp}"' EXIT
+grep -iv '^[[:space:]]*harness-ci-pass[[:space:]]*:' "${msg}" > "${tmp}" || true
+cat -- "${tmp}" > "${msg}" || exit 0
+
+here="$(cd -- "$(dirname -- "$0")" && pwd -P)" || exit 0
+stamp="${here}/../tools/harness/ci-stamp.sh"
+[[ -f "${stamp}" ]] || exit 0
+# The tree of the index git hands the hook (GIT_INDEX_FILE is honoured).
+tree="$(git write-tree 2>/dev/null)" || exit 0
+if line="$(bash "${stamp}" trailer "${tree}" 2>/dev/null)" && [[ -n "${line}" ]]; then
+  git interpret-trailers --in-place --trailer "${line}" "${msg}" >/dev/null 2>&1 || true
+fi
+exit 0

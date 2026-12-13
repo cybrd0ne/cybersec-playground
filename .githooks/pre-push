@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+#
+# git pre-push hook — for every push from this clone, whoever or whatever makes
+# it (docs/process/git-workflow.md). Installed with `make install-hooks`. The
+# host's branch protection is the control; this tells the author first.
+#
+#   1. No direct push to a protected branch: develop, staging, main, master
+#      (HARNESS_PROTECTED_BRANCHES). They change by pull request.
+#   2. A pushed tag is a release tag: vMAJOR.MINOR.PATCH or
+#      vMAJOR.MINOR.PATCH-rc.N (HARNESS_TAG_PATTERN).
+#   3. A pushed branch tip was verified: its tree carries a fresh pass stamp
+#      from tools/harness/ci-local.sh (make ci). Tags are not asked for a stamp.
+#
+# Deletions are not checked. Bypasses, deliberately visible:
+# `HARNESS_CI_GATE=off git push` lifts check 3 only; git's own
+# `git push --no-verify` skips the hook.
+set -euo pipefail
+
+protected="^refs/heads/(${HARNESS_PROTECTED_BRANCHES:-main|master|develop|staging})\$"
+tag_re="${HARNESS_TAG_PATTERN:-^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.(0|[1-9][0-9]*))?\$}"
+zero="0000000000000000000000000000000000000000"
+bad=() bad_tags=() tips=()
+# stdin: <local ref> <local sha> <remote ref> <remote sha>, one line per ref.
+while IFS=' ' read -r _local_ref local_sha remote_ref _remote_sha; do
+  [[ -n "${local_sha}" && "${local_sha}" != "${zero}" ]] || continue
+  case "${remote_ref}" in
+    refs/tags/*)
+      [[ "${remote_ref#refs/tags/}" =~ ${tag_re} ]] || bad_tags+=("${remote_ref#refs/tags/}")
+      ;;
+    refs/heads/*)
+      if [[ "${remote_ref}" =~ ${protected} ]]; then
+        bad+=("${remote_ref#refs/heads/}")
+      else
+        tips+=("${local_sha}")
+      fi
+      ;;
+  esac
+done
+
+if ((${#bad[@]})); then
+  printf 'pre-push: refusing a direct push to a protected branch: %s\n' "${bad[*]}" >&2
+  printf '  push a feature/<name> or fix/<name> branch and open a pull request.\n' >&2
+  exit 1
+fi
+if ((${#bad_tags[@]})); then
+  printf 'pre-push: not a release tag: %s\n' "${bad_tags[*]}" >&2
+  printf '  tags are vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-rc.N.\n' >&2
+  exit 1
+fi
+
+if ((${#tips[@]})) && [[ "${HARNESS_CI_GATE:-on}" != "off" ]]; then
+  here="$(cd -- "$(dirname -- "$0")" && pwd -P)"
+  stamp="${here}/../tools/harness/ci-stamp.sh"
+  if [[ -f "${stamp}" ]] && ! bash "${stamp}" check "${tips[@]}"; then
+    printf 'pre-push: the commit being pushed was not verified.\n' >&2
+    printf '  run `make ci` (tools/harness/ci-local.sh) on exactly this tree, commit all of it, push again.\n' >&2
+    printf '  to push anyway, visibly: HARNESS_CI_GATE=off git push ...\n' >&2
+    exit 1
+  fi
+fi
+exit 0

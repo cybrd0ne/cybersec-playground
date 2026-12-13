@@ -45,18 +45,18 @@ FILE_MAPPING_KEYS=(
 	"pfsense-main.tf"
 	"pfsense-variables.tf"
 	"pfsense-outputs.tf"
-	"pfsense-config.sh"
+	"pfsense-config.sh.tftpl"
 	# JuiceShop module
 	"juiceshop-main.tf"
 	"juiceshop-variables.tf"
 	"juiceshop-outputs.tf"
-	"juiceshop-setup.sh"
+	"juiceshop-setup.sh.tftpl"
 	# Windows module
 	"windows-main.tf"
 	"windows-variables.tf"
 	"windows-outputs.tf"
-	"windows-dc-setup.ps1"
-	"windows-client-setup.ps1"
+	"windows-dc-setup.ps1.tftpl"
+	"windows-client-setup.ps1.tftpl"
 	# Documentation
 	"README.md"
 	"DEPLOYMENT_GUIDE.md"
@@ -185,7 +185,8 @@ check_prerequisites() {
         exit 1
     fi
     
-    local account_id=$(aws sts get-caller-identity --output text --query 'Account')
+    local account_id
+    account_id=$(aws sts get-caller-identity --output text --query 'Account')
     print_success "Prerequisites check passed. AWS Account ID: $account_id"
 }
 
@@ -264,7 +265,8 @@ organize_terraform_files() {
     local source_folder="templates/aws"
     
     for source_file in "${FILE_MAPPING_KEYS[@]}"; do
-	local target_path_value=$(get_file_mapping "$source_file")
+	local target_path_value
+	target_path_value=$(get_file_mapping "$source_file")
 	local target_path="projects/${PROJECT_NAME}/${target_path_value}"
 
         if [ -f "$source_folder/$source_file" ]; then
@@ -318,15 +320,14 @@ create_key_pair() {
     
     print_status "Creating EC2 Key Pair: $KEY_PAIR_NAME"
     
-    local key_material=$(aws ec2 create-key-pair \
+    local key_material
+    if key_material=$(aws ec2 create-key-pair \
         --key-name "$KEY_PAIR_NAME" \
         --key-type ed25519 \
         --key-format pem \
         --region "$AWS_REGION" \
         --query 'KeyMaterial' \
-        --output text)
-    
-    if [ $? -eq 0 ]; then
+        --output text); then
         echo "$key_material" > "projects/${PROJECT_NAME}/${KEY_PAIR_NAME}.pem"
         chmod 400 "projects/${PROJECT_NAME}/${KEY_PAIR_NAME}.pem"
         print_success "Key pair created and saved to projects/${PROJECT_NAME}/${KEY_PAIR_NAME}.pem"
@@ -395,8 +396,9 @@ create_main_config() {
     fi
     
     # Get bootstrap outputs
-    local secret_arn=$(cd bootstrap && terraform output -raw domain_password_secret_arn 2>/dev/null || echo "")
-    local s3_bucket=$(cd bootstrap && terraform output -raw terraform_state_bucket 2>/dev/null || echo "")
+    local secret_arn s3_bucket
+    secret_arn=$(cd bootstrap && terraform output -raw domain_password_secret_arn 2>/dev/null || echo "")
+    s3_bucket=$(cd bootstrap && terraform output -raw terraform_state_bucket 2>/dev/null || echo "")
     
     # Create backend configuration
     if [ -n "$s3_bucket" ]; then
@@ -697,5 +699,8 @@ main() {
     display_summary
 }
 
-# Execute main function
-main "$@"
+# Execute main function, unless the file is sourced (tools/verify.local.sh
+# reads the file mapping from it).
+if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
+    main "$@"
+fi

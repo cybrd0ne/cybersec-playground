@@ -106,7 +106,7 @@ output "security_info" {
     encryption_cipher     = "AES-256-GCM"
     authentication_hash   = "SHA-256"
     tls_version_minimum   = "1.2"
-    key_size             = "2048-bit RSA"
+    key_size              = "2048-bit RSA"
   }
 }
 
@@ -114,9 +114,9 @@ output "security_info" {
 output "log_files" {
   description = "Important log files for troubleshooting"
   value = {
-    setup_log           = "/var/log/pfsense-setup.log"
-    openvpn_log        = "/var/log/openvpn.log"
-    openvpn_status     = "/var/log/openvpn-status.log"
+    setup_log            = "/var/log/pfsense-setup.log"
+    openvpn_log          = "/var/log/openvpn.log"
+    openvpn_status       = "/var/log/openvpn-status.log"
     configuration_report = "/var/log/pfsense-config-report.txt"
   }
 }
