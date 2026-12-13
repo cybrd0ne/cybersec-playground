@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+[allowlist]
+description = "the submodule (a separate repository) and the guard's test fixtures (fake keys the guard must refuse)"
+paths = [
+  '''^projects/''',
+  '''^tools/tests/test-harness-guard\.sh$''',
+]

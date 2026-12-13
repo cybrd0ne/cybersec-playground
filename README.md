@@ -9,6 +9,23 @@
 A comprehensive Terraform-based AWS infrastructure for cybersecurity training and penetration testing exercises. This lab environment provides a realistic, segmented network architecture with vulnerable applications and enterprise services for hands-on security education.
 Using boostrap process multiple projects can be created using separate config files.
 
+## 🧭 Harness map
+
+**[Harness map](https://cybrd0ne.github.io/cybersec-playground/)** shows how
+changes to this repository are made, checked and reviewed: the agent
+instructions, working rules, skills, guards, the local gate, CI, and the checks
+that keep the lab templates valid (bootstrap file mapping, `terraform fmt`,
+`terraform validate` of the laid-out lab). The page is
+[`docs/harness-map.html`](docs/harness-map.html), published on GitHub Pages by
+the `pages` workflow whenever it changes on `main`. Open it from a clone with:
+
+```bash
+open docs/harness-map.html      # macOS; xdg-open on Linux
+```
+
+Instructions for AI coding agents are in [`AGENTS.md`](AGENTS.md); the
+current design is in [`ARCHITECTURE.md`](ARCHITECTURE.md).
+
 ## 🏗️ Architecture Overview
 
 ```
@@ -359,12 +376,15 @@ We welcome contributions to improve this cybersecurity lab infrastructure!
 
 ### How to Contribute
 1. **Fork the Repository**: Click the fork button on GitHub
-2. **Create Feature Branch**: `git checkout -b feature/amazing-feature`
-3. **Make Changes**: Implement your improvements
-4. **Test Thoroughly**: Ensure all components work correctly
-5. **Commit Changes**: `git commit -m 'Add amazing feature'`
-6. **Push to Branch**: `git push origin feature/amazing-feature`
-7. **Open Pull Request**: Submit your changes for review
+2. **Set up the clone once**: `make install-hooks` (commit and push checks)
+3. **Create Feature Branch**: `git checkout -b feature/amazing-feature`
+4. **Make Changes**: Implement your improvements in `templates/aws/` or `bootstrap/`
+5. **Verify**: `make ci` (formatting, secrets scan, shellcheck, bootstrap mapping and `terraform validate`; no AWS account needed)
+6. **Commit Changes**: conventional commits, e.g. `git commit -m 'feat(pfsense): add a VPN client export'`
+7. **Push to Branch**: `git push origin feature/amazing-feature`
+8. **Open Pull Request** against `main`; the `Verify` check must pass
+
+The full workflow is in [`docs/process/git-workflow.md`](docs/process/git-workflow.md).
 
 ### Contribution Guidelines
 - Follow Terraform best practices and formatting
