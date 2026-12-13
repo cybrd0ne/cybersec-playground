@@ -41,7 +41,7 @@ variable "vpn_port" {
   type        = number
   default     = 1194
 
-   validation {
+  validation {
     condition     = var.vpn_port > 0 && var.vpn_port <= 65535
     error_message = "VPN port must be between 1 and 65535."
   }

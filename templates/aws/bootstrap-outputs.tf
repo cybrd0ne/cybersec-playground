@@ -30,22 +30,22 @@ output "setup_summary" {
   description = "Comprehensive summary of bootstrap setup"
   value = {
     # Core Infrastructure
-    state_bucket      = aws_s3_bucket.terraform_state.bucket
-    terraform_role    = aws_iam_role.terraform_execution.name
-    
+    state_bucket   = aws_s3_bucket.terraform_state.bucket
+    terraform_role = aws_iam_role.terraform_execution.name
+
     # Secrets Management
     domain_secret_name = aws_secretsmanager_secret.domain_admin_password.name
-    vpn_secret_name   = aws_secretsmanager_secret.vpn_credentials.name
-    
+    vpn_secret_name    = aws_secretsmanager_secret.vpn_credentials.name
+
     # Configuration
-    region           = var.aws_region
-    project_name     = var.project_name
-    domain_name      = var.domain_name
-    
+    region       = var.aws_region
+    project_name = var.project_name
+    domain_name  = var.domain_name
+
     # VPN Configuration
-    vpn_username     = var.vpn_username
-    vpn_port        = var.vpn_port
-    vpn_protocol    = var.vpn_protocol
+    vpn_username = var.vpn_username
+    vpn_port     = var.vpn_port
+    vpn_protocol = var.vpn_protocol
   }
 }
 
@@ -53,7 +53,7 @@ output "setup_summary" {
 output "vpn_configuration" {
   description = "OpenVPN configuration details"
   value = {
-    username        = var.vpn_username
+    username       = var.vpn_username
     port           = var.vpn_port
     protocol       = var.vpn_protocol
     client_subnet  = "10.8.0.0/24"
@@ -78,8 +78,8 @@ output "security_summary" {
         arn  = aws_secretsmanager_secret.vpn_credentials.arn
       }
     }
-    s3_encryption     = "AES256"
-    backup_retention  = var.enable_backup_retention
+    s3_encryption    = "AES256"
+    backup_retention = var.enable_backup_retention
   }
 }
 
@@ -87,8 +87,8 @@ output "security_summary" {
 output "connection_commands" {
   description = "Useful commands for accessing secrets and configuration"
   value = {
-    get_domain_password = "aws secretsmanager get-secret-value --secret-id ${aws_secretsmanager_secret.domain_admin_password.arn} --query SecretString --output text | jq -r '.password'"
-    get_vpn_credentials = "aws secretsmanager get-secret-value --secret-id ${aws_secretsmanager_secret.vpn_credentials.arn} --query SecretString --output text | jq -r '.username, .password'"
+    get_domain_password  = "aws secretsmanager get-secret-value --secret-id ${aws_secretsmanager_secret.domain_admin_password.arn} --query SecretString --output text | jq -r '.password'"
+    get_vpn_credentials  = "aws secretsmanager get-secret-value --secret-id ${aws_secretsmanager_secret.vpn_credentials.arn} --query SecretString --output text | jq -r '.username, .password'"
     list_terraform_state = "aws s3 ls s3://${aws_s3_bucket.terraform_state.bucket}/"
   }
 }
@@ -97,14 +97,14 @@ output "connection_commands" {
 output "resource_arns" {
   description = "ARNs of all created resources for reference"
   value = {
-    s3_bucket            = aws_s3_bucket.terraform_state.arn
-    domain_secret        = aws_secretsmanager_secret.domain_admin_password.arn
-    vpn_secret           = aws_secretsmanager_secret.vpn_credentials.arn
-    terraform_role       = aws_iam_role.terraform_execution.arn
-    ssm_terraform_role   = aws_ssm_parameter.terraform_role_arn.arn
-    ssm_state_bucket     = aws_ssm_parameter.state_bucket.arn
-    ssm_domain_secret    = aws_ssm_parameter.domain_secret_arn.arn
-    ssm_vpn_secret       = aws_ssm_parameter.vpn_secret_arn.arn
+    s3_bucket          = aws_s3_bucket.terraform_state.arn
+    domain_secret      = aws_secretsmanager_secret.domain_admin_password.arn
+    vpn_secret         = aws_secretsmanager_secret.vpn_credentials.arn
+    terraform_role     = aws_iam_role.terraform_execution.arn
+    ssm_terraform_role = aws_ssm_parameter.terraform_role_arn.arn
+    ssm_state_bucket   = aws_ssm_parameter.state_bucket.arn
+    ssm_domain_secret  = aws_ssm_parameter.domain_secret_arn.arn
+    ssm_vpn_secret     = aws_ssm_parameter.vpn_secret_arn.arn
   }
 }
 

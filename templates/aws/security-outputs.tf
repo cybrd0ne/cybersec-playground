@@ -45,9 +45,9 @@ output "security_group_info" {
       mgmt_ports  = ["3389/tcp", "5985/tcp", "5986/tcp"]
     }
     vpn_clients = {
-      id          = aws_security_group.vpn_clients.id
-      name        = aws_security_group.vpn_clients.name
-      description = aws_security_group.vpn_clients.description
+      id            = aws_security_group.vpn_clients.id
+      name          = aws_security_group.vpn_clients.name
+      description   = aws_security_group.vpn_clients.description
       client_subnet = "10.8.0.0/24"
     }
   }

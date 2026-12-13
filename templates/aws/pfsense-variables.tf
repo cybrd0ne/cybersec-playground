@@ -77,7 +77,7 @@ variable "vpn_protocol" {
   description = "OpenVPN protocol (udp or tcp)"
   type        = string
   default     = "udp"
-  
+
   validation {
     condition     = contains(["udp", "tcp"], var.vpn_protocol)
     error_message = "VPN protocol must be either 'udp' or 'tcp'."

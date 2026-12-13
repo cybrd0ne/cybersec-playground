@@ -46,7 +46,7 @@ variable "private_subnet2_cidr" {
 variable "management_cidr" {
   description = "CIDR block for management access (your IP)"
   type        = string
-  default     = "0.0.0.0/0"  # Change this to your specific IP for security
+  default     = "0.0.0.0/0" # Change this to your specific IP for security
 }
 
 variable "vpn_username" {

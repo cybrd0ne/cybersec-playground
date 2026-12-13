@@ -49,11 +49,11 @@ output "connection_info" {
   description = "Connection information for lab access"
   value = {
     pfsense_management = "https://${module.pfsense.pfsense_public_ip} (admin/pfsense - change after first login)"
-    juiceshop_app     = "Configure port forwarding in pfSense to access ${module.juiceshop.juiceshop_private_ip}:3000"
-    rdp_access        = "Configure port forwarding in pfSense for RDP to Windows machines"
-    ssh_access        = "SSH through pfSense for Linux machines"
-    domain_info       = "Domain: ${var.domain_name}, DC: ${module.windows_ad.domain_controller_private_ip}"
-    vpn_creds         = "ssh ${module.pfsense.pfsense_public_ip} -o RemoteCommand='cat /usr/local/etc/openvpn/client-configs/${var.vpn_username}-credentials.txt'"
-    vpn_config        = "Ready to be imported from your local folder in /tmp/${var.vpn_username}.ovpn"
+    juiceshop_app      = "Configure port forwarding in pfSense to access ${module.juiceshop.juiceshop_private_ip}:3000"
+    rdp_access         = "Configure port forwarding in pfSense for RDP to Windows machines"
+    ssh_access         = "SSH through pfSense for Linux machines"
+    domain_info        = "Domain: ${var.domain_name}, DC: ${module.windows_ad.domain_controller_private_ip}"
+    vpn_creds          = "ssh ${module.pfsense.pfsense_public_ip} -o RemoteCommand='cat /usr/local/etc/openvpn/client-configs/${var.vpn_username}-credentials.txt'"
+    vpn_config         = "Ready to be imported from your local folder in /tmp/${var.vpn_username}.ovpn"
   }
 }

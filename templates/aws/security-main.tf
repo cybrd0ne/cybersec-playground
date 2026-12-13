@@ -316,7 +316,7 @@ resource "aws_security_group" "vpn_clients" {
     from_port   = 0
     to_port     = 65535
     protocol    = "tcp"
-    cidr_blocks = ["10.8.0.0/24"]  # OpenVPN client subnet
+    cidr_blocks = ["10.8.0.0/24"] # OpenVPN client subnet
   }
 
   ingress {
@@ -324,7 +324,7 @@ resource "aws_security_group" "vpn_clients" {
     from_port   = 0
     to_port     = 65535
     protocol    = "udp"
-    cidr_blocks = ["10.8.0.0/24"]  # OpenVPN client subnet
+    cidr_blocks = ["10.8.0.0/24"] # OpenVPN client subnet
   }
 
   # ICMP for VPN clients
@@ -333,7 +333,7 @@ resource "aws_security_group" "vpn_clients" {
     from_port   = -1
     to_port     = -1
     protocol    = "icmp"
-    cidr_blocks = ["10.8.0.0/24"]  # OpenVPN client subnet
+    cidr_blocks = ["10.8.0.0/24"] # OpenVPN client subnet
   }
 
   # Outbound rules

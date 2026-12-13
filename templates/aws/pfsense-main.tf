@@ -4,7 +4,7 @@
 resource "aws_secretsmanager_secret" "vpn_credentials" {
   name                    = "${var.environment}-vpn-credentials"
   description             = "OpenVPN credentials for pfSense"
-  recovery_window_in_days = 0  # For lab environment, allow immediate deletion
+  recovery_window_in_days = 0 # For lab environment, allow immediate deletion
 
   tags = {
     Name        = "${var.environment}-vpn-credentials"
@@ -15,11 +15,11 @@ resource "aws_secretsmanager_secret" "vpn_credentials" {
 
 # Generate random VPN password
 resource "random_password" "vpn_password" {
-  length  = 16
-  lower   = true
-  upper   = true
-  numeric = true
-  special = true
+  length      = 16
+  lower       = true
+  upper       = true
+  numeric     = true
+  special     = true
   min_lower   = 2
   min_upper   = 2
   min_numeric = 2
@@ -99,9 +99,9 @@ resource "aws_iam_instance_profile" "pfsense_profile" {
 
 # Create network interfaces for pfSense
 resource "aws_network_interface" "pfsense_wan" {
-  subnet_id       = var.public_subnet_id
-  private_ips     = ["10.0.1.10"]
-  security_groups = [var.pfsense_sg_id]
+  subnet_id         = var.public_subnet_id
+  private_ips       = ["10.0.1.10"]
+  security_groups   = [var.pfsense_sg_id]
   source_dest_check = false
 
   tags = {
@@ -110,9 +110,9 @@ resource "aws_network_interface" "pfsense_wan" {
 }
 
 resource "aws_network_interface" "pfsense_lan1" {
-  subnet_id       = var.private_subnet1_id
-  private_ips     = ["10.0.2.10"]
-  security_groups = [var.pfsense_sg_id]
+  subnet_id         = var.private_subnet1_id
+  private_ips       = ["10.0.2.10"]
+  security_groups   = [var.pfsense_sg_id]
   source_dest_check = false
 
   tags = {
@@ -121,9 +121,9 @@ resource "aws_network_interface" "pfsense_lan1" {
 }
 
 resource "aws_network_interface" "pfsense_lan2" {
-  subnet_id       = var.private_subnet2_id
-  private_ips     = ["10.0.3.10"]
-  security_groups = [var.pfsense_sg_id]
+  subnet_id         = var.private_subnet2_id
+  private_ips       = ["10.0.3.10"]
+  security_groups   = [var.pfsense_sg_id]
   source_dest_check = false
 
   tags = {
@@ -134,7 +134,7 @@ resource "aws_network_interface" "pfsense_lan2" {
 # Elastic IP for pfSense WAN
 resource "aws_eip" "pfsense" {
   domain = "vpc"
-  
+
   tags = {
     Name = "${var.environment}-pfsense-eip"
   }
@@ -150,10 +150,10 @@ resource "aws_instance" "pfsense" {
   ami           = var.pfsense_ami_id
   instance_type = var.instance_type
   key_name      = var.key_pair_name
-  
+
   # Attach IAM instance profile for Secrets Manager access
   iam_instance_profile = aws_iam_instance_profile.pfsense_profile.name
-  
+
   # Attach network interfaces
   network_interface {
     network_interface_id = aws_network_interface.pfsense_wan.id
@@ -172,7 +172,7 @@ resource "aws_instance" "pfsense" {
 
   user_data = base64gzip(templatefile("${path.module}/scripts/pfsense-config.sh", {
     wan_ip         = "10.0.1.10"
-    lan1_ip        = "10.0.2.10" 
+    lan1_ip        = "10.0.2.10"
     lan2_ip        = "10.0.3.10"
     wan_gw         = "10.0.1.1"
     vpn_secret_arn = aws_secretsmanager_secret.vpn_credentials.arn
@@ -180,7 +180,7 @@ resource "aws_instance" "pfsense" {
     vpn_username   = var.vpn_username
     vpn_port       = var.vpn_port
     vpn_protocol   = var.vpn_protocol
-    fqdn   	   = var.fqdn
+    fqdn           = var.fqdn
   }))
 
   # Additional storage for certificates and logs
@@ -188,7 +188,7 @@ resource "aws_instance" "pfsense" {
     volume_type = "gp3"
     volume_size = 20
     encrypted   = true
-    
+
     tags = {
       Name = "${var.environment}-pfsense-root-volume"
     }
@@ -224,10 +224,10 @@ resource "null_resource" "run_pfsense_userdata" {
   depends_on = [aws_instance.pfsense]
 
   connection {
-    host        = aws_instance.pfsense.public_ip
-    user        = "admin"                # or your pfSense SSH user
-    agent	= true 
-    timeout     = "5m"
+    host    = aws_instance.pfsense.public_ip
+    user    = "admin" # or your pfSense SSH user
+    agent   = true
+    timeout = "5m"
   }
 
   provisioner "remote-exec" {
@@ -242,7 +242,7 @@ resource "null_resource" "run_pfsense_userdata" {
     ]
   }
 
- provisioner "local-exec" {
+  provisioner "local-exec" {
     command = "sleep 10;scp -o StrictHostKeyChecking=no -o LogLevel=quiet admin@${aws_instance.pfsense.public_ip}:/usr/local/etc/openvpn/client-configs/${var.vpn_username}.ovpn ~/Downloads/;ssh admin@${aws_instance.pfsense.public_ip} -o LogLevel=quiet -t 'cat /usr/local/etc/openvpn/client-configs/merk.vand-credentials.txt'"
   }
 }
