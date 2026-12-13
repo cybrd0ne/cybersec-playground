@@ -101,4 +101,4 @@ cancel it in the AWS Marketplace console if you will not deploy again.
 | Juice Shop not answering | `/var/log/juiceshop-setup.log`, `sudo docker logs juice-shop` on the host |
 | Domain not ready | `C:\LabSetup\dc-setup.log`, `C:\LabSetup\dc-post-promotion.log` on the domain controller |
 | Client not in the domain | `C:\LabSetup\client-setup.log` on the client |
-| Windows password for the first login | EC2 console, Connect, RDP client, Get password, with `<environment>-ssh.pem` |
+| Windows password for the first login | client: EC2 console, Connect, RDP client, Get password, with `<environment>-ssh.pem`; domain controller: the domain administrator password (its setup replaces the local one) |

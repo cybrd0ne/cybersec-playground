@@ -36,6 +36,11 @@ function Get-DomainAdminPassword {
 
 try {
     Write-Output "DC setup started $(Get-Date -Format o)"
+    # Safe to run again (EC2Launch may repeat a script interrupted by a reboot).
+    if ((Get-CimInstance Win32_ComputerSystem).DomainRole -ge 4) {
+        Write-Output 'already a domain controller; nothing to do'
+        return
+    }
     $password = Get-DomainAdminPassword
     $secure = ConvertTo-SecureString $password -AsPlainText -Force
 

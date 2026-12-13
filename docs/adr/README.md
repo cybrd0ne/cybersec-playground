@@ -24,4 +24,5 @@ The table is generated (`adr.sh index`); do not edit it by hand.
 <!-- adr-index:start -->
 | ADR | Title | Status | Date | Closes when |
 |---|---|---|---|---|
+| [0002](0002-pfsense-is-configured-over-ssh-by-terraform-labs-are-created.md) | pfSense is configured over SSH by Terraform; labs are created and removed by deploy.sh and destroy.sh | Proposed | 2026-12-13 | a lab has been deployed, connected to over OpenVPN and destroyed with these templates, and ARCHITECTURE.md describes the mechanism without the "not applied in AWS" known gap |
 <!-- adr-index:end -->

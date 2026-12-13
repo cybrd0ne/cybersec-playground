@@ -109,7 +109,7 @@ The AWS provider's `default_tags` in `main.tf` tag every lab resource with
 | Job | The mechanism |
 |---|---|
 | Lay out a lab project from the templates | `bootstrap/bootstrap.sh` (`FILE_MAPPING_KEYS`, `FILE_MAPPING_VALUES`) |
-| Configure pfSense | `pfsense-config.php.tftpl`, run by `terraform_data.pfsense_config` |
+| Configure pfSense | `pfsense-config.php.tftpl`, run by `terraform_data.pfsense_config` (ADR-0002, proposed) |
 | Keep a password | Secrets Manager: the domain admin password in the bootstrap stack, the VPN and pfSense admin passwords in `<environment>-lab-credentials` |
 | Remove a lab | `destroy.sh` (`lab-destroy.sh`) |
 | Running every check | `make ci` (`tools/harness/ci-local.sh`) |

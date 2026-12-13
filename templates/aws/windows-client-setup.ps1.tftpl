@@ -35,6 +35,11 @@ function Get-DomainAdminPassword {
 
 try {
     Write-Output "client setup started $(Get-Date -Format o)"
+    # Safe to run again (EC2Launch may repeat a script interrupted by a reboot).
+    if ((Get-CimInstance Win32_ComputerSystem).PartOfDomain) {
+        Write-Output 'already in a domain; nothing to do'
+        return
+    }
     $password = Get-DomainAdminPassword
     $secure = ConvertTo-SecureString $password -AsPlainText -Force
     $credential = New-Object System.Management.Automation.PSCredential('Administrator@${domain_name}', $secure)

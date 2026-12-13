@@ -146,7 +146,7 @@ get_public_ip() {
         MANAGEMENT_IP=$(curl -s https://api.ipify.org 2>/dev/null || curl -s https://icanhazip.com 2>/dev/null | tr -d '\n')
         if [ -n "$MANAGEMENT_IP" ]; then
             print_success "Detected public IP: $MANAGEMENT_IP"
-            read -p "Use this IP for management access? \(y/N\): " -n 1 -r
+            read -p "Use this IP for management access? (y/N): " -n 1 -r
             echo
             if [[ ! $REPLY =~ ^[Yy]$ ]]; then
                 read -p "Enter your public IP address: " MANAGEMENT_IP
@@ -156,7 +156,15 @@ get_public_ip() {
             read -p "Enter your public IP address for management access: " MANAGEMENT_IP
         fi
     fi
-    if [[ ! "$MANAGEMENT_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+    local octet ip_ok="true"
+    if [[ "$MANAGEMENT_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+        for octet in ${MANAGEMENT_IP//./ }; do
+            ((10#$octet <= 255)) || ip_ok="false"
+        done
+    else
+        ip_ok="false"
+    fi
+    if [[ "$ip_ok" != "true" ]]; then
         print_error "Not an IPv4 address: '$MANAGEMENT_IP'. Set CYBERSEC_PLAYGROUND_MANAGEMENT_IP and run again."
         exit 1
     fi
@@ -229,7 +237,7 @@ create_directory_structure() {
             print_status "Now in: $(pwd)"
         else
             print_warning "Directory $marker does not exists. No folder to copy initial terraform configuration!  "
-            read -p "Continue? \(y/N\): " -n 1 -r
+            read -p "Continue? (y/N): " -n 1 -r
             echo
             if [[ ! $REPLY =~ ^[Yy]$ ]]; then
                 print_status "Operation cancelled."
@@ -242,7 +250,7 @@ create_directory_structure() {
     
     if [ -d "projects/$PROJECT_NAME" ]; then
         print_warning "Directory projects/$PROJECT_NAME already exists. Contents may be overwritten."
-        read -p "Continue? \(y/N\): " -n 1 -r
+        read -p "Continue? (y/N): " -n 1 -r
         echo
         if [[ ! $REPLY =~ ^[Yy]$ ]]; then
             print_status "Operation cancelled."
@@ -326,7 +334,7 @@ EOF
     terraform -chdir="$PROJECT_DIR/bootstrap" init -input=false
     terraform -chdir="$PROJECT_DIR/bootstrap" plan -input=false
 
-    read -p "Deploy bootstrap resources? \(y/N\): " -n 1 -r
+    read -p "Deploy bootstrap resources? (y/N): " -n 1 -r
     echo
     if [[ ! $REPLY =~ ^[Yy]$ ]]; then
         print_error "The lab needs the bootstrap stack (state bucket, domain admin secret). Nothing more was done."

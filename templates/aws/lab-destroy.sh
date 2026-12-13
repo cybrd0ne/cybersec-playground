@@ -11,7 +11,11 @@
 #      named key pair and secret, in case the state lost track of them
 #   3. terraform destroy of the bootstrap stack (state bucket with every
 #      object version, domain admin secret, IAM role, SSM parameters)
-#   4. a report of whatever AWS still lists with the lab's tags
+#   4. a report of whatever AWS still lists with the lab's or the bootstrap
+#      stack's tags
+#
+# The bootstrap stack is kept when the lab destroy failed: its bucket holds
+# the state needed to finish the job.
 #
 # Usage: ./destroy.sh [--keep-bootstrap] [--yes] [--dry-run]
 #   --keep-bootstrap  leave the bootstrap stack (state bucket, domain secret)
@@ -65,6 +69,7 @@ if [[ "${dry}" != "true" && "${yes}" != "true" ]]; then
 fi
 
 # --- 1. the lab --------------------------------------------------------------
+lab_destroyed="true"
 terraform init -input=false >/dev/null
 if [[ "${dry}" == "true" ]]; then
   terraform plan -destroy -input=false
@@ -72,7 +77,10 @@ else
   if ! terraform destroy -auto-approve -input=false; then
     say "destroy failed once (AWS is often still detaching something); retrying in 30 seconds"
     sleep 30
-    terraform destroy -auto-approve -input=false || say "terraform destroy failed again; the sweep below removes what it can"
+    if ! terraform destroy -auto-approve -input=false; then
+      lab_destroyed="false"
+      say "terraform destroy failed again; the sweep below removes what it can"
+    fi
   fi
 fi
 
@@ -120,6 +128,8 @@ fi
 # --- 3. the bootstrap stack ----------------------------------------------------
 if [[ "${keep_bootstrap}" == "true" ]]; then
   say "keeping the bootstrap stack (state bucket, domain secret): about USD 0.40 a month"
+elif [[ "${lab_destroyed}" != "true" ]]; then
+  say "keeping the bootstrap stack: the lab's state in its bucket still lists resources. Fix the error above and run ./destroy.sh again."
 elif [[ -d bootstrap ]]; then
   if [[ "${dry}" == "true" ]]; then
     terraform -chdir=bootstrap plan -destroy -input=false
@@ -132,11 +142,18 @@ else
 fi
 
 # --- 4. report -------------------------------------------------------------------
-left="$(aws resourcegroupstaggingapi get-resources --tag-filters "Key=Environment,Values=${env_name}" \
-  --query 'ResourceTagMappingList[].ResourceARN' --output text | tr '\t' '\n' | grep -v ':instance/' || true)"
+left="$(
+  {
+    aws resourcegroupstaggingapi get-resources --tag-filters "Key=Environment,Values=${env_name}" \
+      --query 'ResourceTagMappingList[].ResourceARN' --output text
+    [[ "${keep_bootstrap}" == "true" ]] || aws resourcegroupstaggingapi get-resources \
+      --tag-filters "Key=Project,Values=${env_name}" "Key=Environment,Values=bootstrap" \
+      --query 'ResourceTagMappingList[].ResourceARN' --output text
+  } | tr '\t' '\n' | grep -v -e ':instance/' -e '^$' || true
+)"
 if [[ -n "${left}" ]]; then
   say "AWS still lists these tagged resources (the tagging index lags by a few minutes; re-run to check):"
   while IFS= read -r arn; do printf '  %s\n' "${arn}"; done <<< "${left}"
 else
-  say "no resources tagged Environment=${env_name} are left in ${region}"
+  say "no resources of ${env_name} or its bootstrap stack are left in ${region}"
 fi
