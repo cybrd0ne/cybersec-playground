@@ -165,9 +165,16 @@ EOF
     printf 'verify.local: PASS openvpn-client.ovpn.tftpl (required directives)\n'
 
     if command -v pwsh >/dev/null 2>&1; then
+      # -File passes the path as an argument; -Command would not.
+      cat > "${render}/parse.ps1" <<'EOF'
+param([string]$Path)
+$tokens = $null; $errors = $null
+[void][System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
+if ($errors) { $errors | ForEach-Object { $_.ToString() }; exit 1 }
+EOF
       for name in dc client; do
         sed -e '/^<\/\{0,1\}powershell>$/d' "${render}/${name}.out" > "${render}/${name}.ps1"
-        if pwsh -NoProfile -NonInteractive -Command '$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.ToString() }; exit 1 }' "${render}/${name}.ps1"; then
+        if pwsh -NoProfile -NonInteractive -File "${render}/parse.ps1" "${render}/${name}.ps1"; then
           printf 'verify.local: PASS %s setup script (PowerShell parser)\n' "${name}"
         else
           fail "windows-${name}-setup.ps1.tftpl: the rendered script does not parse"
