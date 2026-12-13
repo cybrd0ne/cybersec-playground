@@ -2,7 +2,7 @@
 # This creates the prerequisite resources for the main infrastructure
 
 terraform {
-  required_version = ">= 1.0"
+  required_version = ">= 1.11"
   required_providers {
     aws = {
       source  = "hashicorp/aws"
@@ -36,23 +36,6 @@ resource "random_string" "suffix" {
   numeric = true
   special = false
 }
-
-# Generate secure VPN password
-resource "random_password" "vpn_password" {
-  length      = 20
-  lower       = true
-  upper       = true
-  numeric     = true
-  special     = true
-  min_lower   = 3
-  min_upper   = 3
-  min_numeric = 3
-  min_special = 2
-
-  # Ensure compatibility with OpenVPN
-  override_special = "!@#$%^&*"
-}
-
 
 # Current AWS caller identity
 data "aws_caller_identity" "current" {}
@@ -115,34 +98,6 @@ resource "aws_secretsmanager_secret_version" "domain_admin_password" {
     username = "Administrator"
     password = var.domain_admin_password
     domain   = var.domain_name
-  })
-}
-
-# AWS Secrets Manager Secret for OpenVPN Credentials
-resource "aws_secretsmanager_secret" "vpn_credentials" {
-  name                    = "${var.project_name}/vpn-credentials-${random_string.suffix.result}"
-  description             = "OpenVPN credentials for pfSense remote access"
-  recovery_window_in_days = 0 # For lab environment, allow immediate deletion
-
-  tags = {
-    Name        = "${var.project_name}-vpn-credentials"
-    Description = "OpenVPN user credentials for remote access"
-    Component   = "pfSense"
-  }
-}
-
-resource "aws_secretsmanager_secret_version" "vpn_credentials" {
-  secret_id = aws_secretsmanager_secret.vpn_credentials.id
-  secret_string = jsonencode({
-    username       = var.vpn_username
-    password       = random_password.vpn_password.result
-    server         = "openvpn-server"
-    port           = var.vpn_port
-    protocol       = var.vpn_protocol
-    type           = "vpn_user"
-    subnet         = "10.8.0.0/24"
-    encryption     = "AES-256-GCM"
-    authentication = "SHA-256"
   })
 }
 
@@ -230,8 +185,7 @@ resource "aws_iam_role_policy" "terraform_execution" {
           "secretsmanager:DescribeSecret"
         ]
         Resource = [
-          aws_secretsmanager_secret.domain_admin_password.arn,
-          aws_secretsmanager_secret.vpn_credentials.arn
+          aws_secretsmanager_secret.domain_admin_password.arn
         ]
       },
       # S3 State Backend Permissions
@@ -294,16 +248,5 @@ resource "aws_ssm_parameter" "domain_secret_arn" {
   tags = {
     Name        = "${var.project_name}-domain-secret-arn"
     Description = "ARN of domain administrator password secret"
-  }
-}
-
-resource "aws_ssm_parameter" "vpn_secret_arn" {
-  name  = "/${var.project_name}/vpn-secret-arn"
-  type  = "String"
-  value = aws_secretsmanager_secret.vpn_credentials.arn
-
-  tags = {
-    Name        = "${var.project_name}-vpn-secret-arn"
-    Description = "ARN of VPN credentials secret"
   }
 }

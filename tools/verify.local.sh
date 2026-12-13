@@ -12,7 +12,7 @@
 #                         are cached under the git directory. SKIP when
 #                         terraform is not installed (FAIL with --strict or
 #                         HARNESS_VERIFY_STRICT=1)
-#   3. harness tests      tools/tests/test-harness-*.sh
+#   3. user-data          the *.tftpl templates rendered with sample values,
 #
 # Usage: tools/verify.local.sh
 # Needs: bash, git, jq, perl; terraform for check 2 (network on its first run).
@@ -90,7 +90,96 @@ else
   done
 fi
 
-# --- 3. harness tests ----------------------------------------------------------
+# --- 3. user-data templates, rendered and linted -------------------------------
+# templatefile() with sample values (no provider, no network), then the
+# linter for each language: shellcheck, php -l, the PowerShell parser. A
+# missing linter is a SKIP. The values mirror the modules' templatefile calls.
+step "user-data templates rendered and linted"
+if ! command -v terraform >/dev/null 2>&1; then
+  printf 'verify.local: SKIP template rendering: terraform is not installed\n'
+else
+  render="${tmp}/render"
+  mkdir -p -- "${render}"
+  cat > "${render}/main.tf" <<EOF
+locals { src = "${src}" }
+output "juiceshop" { value = templatefile("\${local.src}/juiceshop-setup.sh.tftpl", { image = "bkimminich/juice-shop:latest" }) }
+output "pfsense" {
+  value = templatefile("\${local.src}/pfsense-config.php.tftpl", {
+    lan1_ip = "10.0.2.10", lan1_bits = "24", lan2_ip = "10.0.3.10", lan2_bits = "24",
+    management_cidr = "203.0.113.7/32", vpn_port = 1194, vpn_protocol = "UDP", vpn_cidr = "10.8.0.0/24",
+    local_networks = "10.0.2.0/24,10.0.3.0/24", dns_domain = "example.test", dns_server1 = "10.0.3.30", dns_server2 = "10.0.2.10",
+    ca_crt_b64 = base64encode("ca"), server_crt_b64 = base64encode("crt"), server_key_b64 = base64encode("key"),
+    tls_key_b64 = base64encode("tls"), vpn_user_b64 = base64encode("user"), vpn_pass_b64 = base64encode("pass"),
+    admin_pass_b64 = base64encode("admin"),
+  })
+}
+output "ovpn" {
+  value = templatefile("\${local.src}/openvpn-client.ovpn.tftpl", {
+    environment = "lab", remote = "192.0.2.10", port = 1194, proto = "udp4", server_cn = "lab-openvpn-server",
+    ca_pem = "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n",
+    tls_auth_key = "-----BEGIN OpenVPN Static key V1-----\n00\n-----END OpenVPN Static key V1-----\n",
+  })
+}
+output "dc" {
+  value = templatefile("\${local.src}/windows-dc-setup.ps1.tftpl", {
+    domain_name = "example.test", netbios_name = "EXAMPLE", secret_arn = "arn:aws:secretsmanager:eu-west-1:000000000000:secret:x",
+    region = "eu-west-1", dns_forwarder = "10.0.0.2", weak_username = "trainee", weak_password = "Password1",
+  })
+}
+output "client" {
+  value = templatefile("\${local.src}/windows-client-setup.ps1.tftpl", {
+    domain_name = "example.test", domain_controller_ip = "10.0.3.30",
+    secret_arn = "arn:aws:secretsmanager:eu-west-1:000000000000:secret:x", region = "eu-west-1",
+  })
+}
+EOF
+  if ! terraform -chdir="${render}" apply -auto-approve -input=false -no-color > "${tmp}/render.log" 2>&1; then
+    sed 's/^/        /' "${tmp}/render.log" | tail -20 >&2
+    fail "a template did not render: every placeholder needs a value, and \$\${ / %%{ escape a literal \${ / %{"
+  else
+    for name in juiceshop pfsense ovpn dc client; do
+      terraform -chdir="${render}" output -raw "${name}" > "${render}/${name}.out"
+    done
+    printf 'verify.local: PASS templates rendered\n'
+
+    if bash -n "${render}/juiceshop.out" && { ! command -v shellcheck >/dev/null 2>&1 || shellcheck --severity=warning --shell=bash "${render}/juiceshop.out"; }; then
+      printf 'verify.local: PASS juiceshop-setup.sh.tftpl (bash -n, shellcheck)\n'
+    else
+      fail "juiceshop-setup.sh.tftpl: the rendered script does not pass bash -n / shellcheck"
+    fi
+
+    if command -v php >/dev/null 2>&1; then
+      if php -l "${render}/pfsense.out" >/dev/null; then
+        printf 'verify.local: PASS pfsense-config.php.tftpl (php -l)\n'
+      else
+        php -l "${render}/pfsense.out" >&2 || true
+        fail "pfsense-config.php.tftpl: the rendered script is not valid PHP"
+      fi
+    else
+      printf 'verify.local: SKIP pfsense-config.php.tftpl: php is not installed\n'
+    fi
+
+    for d in client remote-cert-tls verify-x509-name auth-user-pass '<ca>' '<tls-auth>' 'key-direction 1'; do
+      grep -qF -- "${d}" "${render}/ovpn.out" || fail "openvpn-client.ovpn.tftpl: the profile has no '${d}'"
+    done
+    printf 'verify.local: PASS openvpn-client.ovpn.tftpl (required directives)\n'
+
+    if command -v pwsh >/dev/null 2>&1; then
+      for name in dc client; do
+        sed -e '/^<\/\{0,1\}powershell>$/d' "${render}/${name}.out" > "${render}/${name}.ps1"
+        if pwsh -NoProfile -NonInteractive -Command '$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.ToString() }; exit 1 }' "${render}/${name}.ps1"; then
+          printf 'verify.local: PASS %s setup script (PowerShell parser)\n' "${name}"
+        else
+          fail "windows-${name}-setup.ps1.tftpl: the rendered script does not parse"
+        fi
+      done
+    else
+      printf 'verify.local: SKIP windows-*-setup.ps1.tftpl: pwsh is not installed\n'
+    fi
+  fi
+fi
+
+# --- 4. harness tests ----------------------------------------------------------
 step "harness tests"
 for t in "${root}"/tools/tests/test-harness-*.sh; do
   [[ -f "${t}" ]] || continue

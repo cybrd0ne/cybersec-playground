@@ -22,10 +22,10 @@ bash tools/verify.local.sh   # bootstrap mapping, terraform validate of the laid
 
 Flow: working branch -> pull request to `main` (`docs/process/git-workflow.md`).
 
-Run by a person only, never by an agent (they create billable AWS resources):
-`bash bootstrap/bootstrap.sh` (lays out `projects/<name>/`, creates the state
-bucket, key pair and secrets), then `terraform plan` / `apply` / `destroy` in
-`projects/<name>/`.
+Run by a person only, never by an agent (they create or delete billable AWS
+resources): `bash bootstrap/bootstrap.sh` (lays out `projects/<name>/`,
+creates the state bucket and domain secret), then `./deploy.sh` and
+`./destroy.sh` in `projects/<name>/` (`templates/aws/DEPLOYMENT_GUIDE.md`).
 
 ## Map
 
@@ -124,8 +124,12 @@ touched.
   copies each file to its module path (`network-main.tf` ->
   `modules/network/main.tf`). Paths inside `.tf` files (`./modules/...`,
   `${path.module}/scripts/...`) are the laid-out paths, not the source paths.
-- **User data is `*.tftpl`.** Rendered by `templatefile()`: `$${` for a literal
-  `${`; not runnable or lintable as it stands.
+- **Scripts read by `templatefile()` are `*.tftpl`.** `$${` for a literal `${`,
+  in comments too. `tools/verify.local.sh` renders them with sample values and
+  lints the result; a new template variable needs a value there.
+- **pfSense is configured over SSH, not by user data.** `pfsense-config.php.tftpl`
+  runs once per instance with pfSense's PHP and marks what it creates `lab:`;
+  the apply fails unless OpenVPN listens afterwards.
 - **`projects/` is a submodule** (a separate repository with the bootstrapped
   labs and third-party lab material). Never edit it from here; the checks leave it out.
 - Terraform >= 1.11: the `backend.tf` that `bootstrap.sh` writes uses S3

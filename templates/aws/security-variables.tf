@@ -11,7 +11,22 @@ variable "vpc_cidr" {
 }
 
 variable "management_cidr" {
-  description = "CIDR block for management access"
+  description = "CIDR allowed to reach pfSense SSH and web interface"
+  type        = string
+}
+
+variable "vpn_cidr" {
+  description = "OpenVPN client tunnel network"
+  type        = string
+}
+
+variable "vpn_port" {
+  description = "OpenVPN server port"
+  type        = number
+}
+
+variable "vpn_protocol" {
+  description = "OpenVPN protocol (udp or tcp)"
   type        = string
 }
 

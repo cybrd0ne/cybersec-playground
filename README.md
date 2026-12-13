@@ -1,6 +1,6 @@
 # Cybersecurity Playground Infrastructure
 
-[![Terraform](https://img.shields.io/badge/Terraform-v1.0+-623CE4?style=flat&logo=terraform)](https://www.terraform.io/)
+[![Terraform](https://img.shields.io/badge/Terraform-v1.11+-623CE4?style=flat&logo=terraform)](https://www.terraform.io/)
 [![AWS](https://img.shields.io/badge/AWS-Cloud-orange?style=flat&logo=amazon-aws)](https://aws.amazon.com/)
 [![pfSense](https://img.shields.io/badge/pfSense-Firewall-blue?style=flat)](https://www.pfsense.org/)
 [![OWASP](https://img.shields.io/badge/OWASP-JuiceShop-red?style=flat&logo=owasp)](https://owasp-juice.shop/)
@@ -26,7 +26,7 @@ open docs/harness-map.html      # macOS; xdg-open on Linux
 Instructions for AI coding agents are in [`AGENTS.md`](AGENTS.md); the
 current design is in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
-## 🏗️ Architecture Overview
+## 🏗 Architecture Overview
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -68,168 +68,69 @@ current design is in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## ✨ Features
 
-### 🔥 pfSense Firewall
-- **Multi-interface Configuration**: 3 ENIs for WAN/LAN1/LAN2 segmentation
-- **Web Management Interface**: HTTPS access for configuration
-- **Traffic Filtering**: Network segmentation and access control
-- **Port Forwarding**: External access to internal services
-- **VPN Capabilities**: Remote access configuration
+### 🔥 pfSense Firewall and VPN
+- **Multi-interface**: three network interfaces for WAN, LAN (Juice Shop) and LAN2 (Windows domain)
+- **OpenVPN remote access**: configured by Terraform at deploy time; the client profile is written for you
+- **Management**: SSH and the web interface only from your own address
+- **NAT**: the private subnets reach the internet through pfSense
 
-### 🧃 OWASP JuiceShop
-- **Vulnerable Web Application**: OWASP Top 10 vulnerabilities
-- **Docker Deployment**: Containerized for easy management
-- **Automated Setup**: Self-configuring with systemd service
-- **Penetration Testing Target**: Realistic attack scenarios
+### 🧃 OWASP Juice Shop
+- **Vulnerable web application**: OWASP Top 10 vulnerabilities
+- **Docker on Amazon Linux 2023**: starts once pfSense gives it internet access
 
 ### 🪟 Windows Active Directory
-- **Domain Controller**: Windows Server 2022 with AD DS
-- **Client Machine**: Domain-joined Windows workstation
-- **Automated Deployment**: PowerShell scripted domain promotion
-- **Enterprise Simulation**: Realistic AD environment for testing
+- **Domain controller**: Windows Server 2022, new forest, DNS
+- **Domain member**: a second Windows Server joined to the domain
+- **Training account**: a deliberately weak domain user named after the VPN user
+- **No password in user data**: both hosts read the domain admin password from Secrets Manager at boot
 
-### 🌐 Network Architecture
-- **VPC Isolation**: Dedicated virtual private cloud (10.0.0.0/16)
-- **Subnet Segmentation**: Separate networks for different services
-- **Route Management**: Traffic routing through pfSense firewall
-- **Security Groups**: Granular firewall rules for each component
+### 🌐 Network
+- **VPC isolation**: one VPC (10.0.0.0/16), one public and two private subnets
+- **Single entry point**: only pfSense has a public address; everything else is reached over the VPN
 
 ## 📋 Prerequisites
 
-### Required Tools
-- **AWS CLI**: Configured with appropriate credentials
-- **Terraform**: Version 1.0 or higher
-- **SSH Key Pair**: For EC2 instance access
-- **Git**: For repository cloning
-
-### AWS Permissions
-Your AWS user/role requires the following permissions:
-- `EC2FullAccess` or equivalent EC2 permissions
-- `VPCFullAccess` or equivalent networking permissions
-- `IAMReadOnlyAccess` for instance profiles (if needed)
-
-### System Requirements
-- **Operating System**: Linux, macOS, or Windows with WSL
-- **Memory**: 4GB RAM minimum for Terraform operations
-- **Storage**: 1GB free space for Terraform state and modules
+- An AWS account and the AWS CLI with credentials for it
+- A subscription to **pfSense Plus** in the AWS Marketplace (once per account)
+- Terraform 1.11 or later, `jq`, `curl`
+- An OpenVPN client: Tunnelblick or OpenVPN Connect (macOS), OpenVPN GUI (Windows), `openvpn` (Linux)
 
 ## 🚀 Quick Start
 
-### 1. Clone Repository
 ```bash
-git clone https://github.com/cybrd0ne/cybersec-playground.git
+git clone --recurse-submodules https://github.com/cybrd0ne/cybersec-playground.git
 cd cybersec-playground
-mkdir projects
-cd projects
-mkdir `your project`
-cd `your `project`
+
+# 1. Lay out a lab project and create its bootstrap stack (state bucket, domain admin secret)
+CYBERSEC_PLAYGROUND_PROJECT=my-lab bash bootstrap/bootstrap.sh
+
+# 2. Create the lab (asks before applying)
+cd projects/my-lab
+./deploy.sh
+
+# 3. Connect: import my-lab-vpn.ovpn into your OpenVPN client
+terraform output -raw vpn_password
+terraform output -raw next_steps
+
+# 4. Remove everything when you are done
+./destroy.sh
 ```
 
-### 2. Create SSH Key Pair
-```bash
-aws ec2 create-key-pair \
-  --key-name cybersec-playground-key \
-  --query 'KeyMaterial' \
-  --output text > ~/.ssh/cybersec-lab-key.pem
-chmod 400 ~/.ssh/cybersec-lab-key.pem
-```
+`bootstrap.sh` takes its settings from `CYBERSEC_PLAYGROUND_*` environment
+variables ([bootstrap/README.md](bootstrap/README.md)). The deployment guide
+that comes with every lab project, including timings, troubleshooting and
+what `destroy.sh` removes, is
+[templates/aws/DEPLOYMENT_GUIDE.md](templates/aws/DEPLOYMENT_GUIDE.md).
 
-### 3. Configure Variables
-```bash
-cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars with your specific configuration
-```
+## 🔧 Access
 
-### 4. Deploy Infrastructure
-```bash
-terraform init
-terraform plan
-terraform apply
-```
-
-## ⚙️ Configuration
-
-### terraform.tfvars Example
-```hcl
-# AWS Configuration
-aws_region = "eu-west-1"
-environment = "cybersec-playground"
-owner = "security-team"
-
-# Network Configuration
-vpc_cidr = "10.0.0.0/16"
-public_subnet_cidr = "10.0.1.0/24"
-private_subnet1_cidr = "10.0.2.0/24"
-private_subnet2_cidr = "10.0.3.0/24"
-
-# Security Configuration
-management_cidr = "203.0.113.1/32"  # Your IP address
-
-# Instance Configuration
-pfsense_instance_type = "t3.medium"
-juiceshop_instance_type = "t3.small"
-dc_instance_type = "t3.medium"
-client_instance_type = "t3.small"
-
-# Access Configuration
-key_pair_name = "cybersec-playground-key"
-
-# Active Directory Configuration
-domain_name = "cybersec.local"
-# domain_admin_password = "ChangeMe or use boostrap and AWS Secrets Manager!"
-```
-
-### Infrastructure Components
-
-| Component | Instance Type | Private IP | Purpose |
-|-----------|---------------|------------|---------|
-| pfSense Firewall | t3.medium | 10.0.1.10 (WAN)<br>10.0.2.10 (LAN1)<br>10.0.3.10 (LAN2) | Network segmentation and security |
-| JuiceShop Server | t3.small | 10.0.2.20 | Vulnerable web application |
-| Domain Controller | t3.medium | 10.0.3.30 | Active Directory services |
-| Windows Client | t3.small | 10.0.3.20 | Domain-joined workstation |
-
-### Security Groups
-
-#### pfSense Firewall
-- **HTTPS (443)**: Web management interface
-- **HTTP (80)**: Web management interface  
-- **SSH (22)**: Command line access
-- **All VPC Traffic**: Inter-VLAN routing
-
-#### JuiceShop Application
-- **HTTP (3000)**: Web application port
-- **SSH (22)**: Administrative access
-- **ICMP**: Network diagnostics
-
-#### Windows Environment
-- **RDP (3389)**: Remote desktop access
-- **DNS (53)**: Domain name resolution
-- **LDAP (389/636)**: Directory services
-- **Kerberos (88)**: Authentication
-- **SMB (445)**: File sharing
-- **NetBIOS (137-139)**: Windows networking
-
-## 🔧 Post-Deployment Configuration
-
-### pfSense Setup
-1. **Access Web Interface**: `https://<pfsense-public-ip>`
-2. **Default Credentials**: admin/pfsense (change immediately)
-3. **Complete Setup Wizard**: Configure interfaces and basic settings
-4. **Configure Port Forwarding**: 
-   ```
-   External Port 8080 → 10.0.2.10:3000 (JuiceShop)
-   External Port 3389 → 10.0.3.10:3389 (DC RDP)
-   External Port 3390 → 10.0.3.20:3389 (Client RDP)
-   ```
-
-### JuiceShop Access
-- **Internal Access**: http://10.0.2.20:3000
-- **External Access**: http://<pfsense-public-ip>:8080 (after port forwarding)
-- **Docker Management**: SSH to JuiceShop server for container management
-
-### Windows Active Directory
-- **Domain Controller**: RDP to 10.0.3.30 through pfSense port forwarding
-- **Client Access**: RDP to 10.0.3.20 through pfSense port forwarding
-- **Domain Management**: Use Active Directory Users and Computers
+| Target | Address | From |
+|---|---|---|
+| OpenVPN | `<pfsense_public_ip>:1194/udp` | anywhere |
+| pfSense web interface, SSH | `https://<pfsense_public_ip>`, `admin@<pfsense_public_ip>` | your address (`management_cidr`) |
+| Juice Shop | `http://10.0.2.20:3000` | the VPN |
+| Domain controller | `10.0.3.30` (RDP, LDAP, DNS, SMB, Kerberos) | the VPN |
+| Windows client | `10.0.3.20` (RDP) | the VPN |
 
 ## 🎯 Lab Exercises
 
@@ -257,118 +158,34 @@ domain_name = "cybersec.local"
 - [ ] Test social engineering scenarios
 - [ ] Document findings and remediation steps
 
-## 🛠️ Troubleshooting
+## 💰 Cost
 
-### Common Issues
+The lab costs money only while it exists. It runs four instances (pfSense
+t3.medium, Juice Shop t3.small, domain controller t3.medium, Windows client
+t3.small), about 100 GB of gp3 storage and an Elastic IP. On top of that
+comes the pfSense Plus Marketplace software fee, which is shown on the
+subscription page. Check current prices on the AWS pricing pages for your
+region.
 
-#### pfSense Not Accessible
-```bash
-# Check security groups
-aws ec2 describe-security-groups --filters "Name=group-name,Values=*pfsense*"
+- Run `./destroy.sh` when you finish a session. It removes the lab, sweeps
+  billable leftovers and destroys the bootstrap stack.
+- `./destroy.sh --keep-bootstrap` keeps only the state bucket and the domain
+  secret (about USD 0.40 a month for the secret).
+- Set an AWS Budgets alert for the account.
 
-# Verify elastic IP association
-aws ec2 describe-addresses --filters "Name=tag:Name,Values=*pfsense*"
+## 📁 Repository Structure
 
-# Check instance status
-aws ec2 describe-instances --filters "Name=tag:Name,Values=*pfsense*"
-```
+| Path | Holds |
+|---|---|
+| `bootstrap/bootstrap.sh` | lays out a lab project, creates its bootstrap stack, writes `backend.tf` and `terraform.tfvars` |
+| `templates/aws/` | the flat source of every lab: `<module>-main.tf`, `-variables.tf`, `-outputs.tf`, user-data and configuration templates (`*.tftpl`), `lab-deploy.sh`, `lab-destroy.sh` |
+| `projects/` | git submodule with the lab projects (a separate repository) |
+| `docs/harness-map.html` | the development harness map |
 
-#### JuiceShop Connectivity Issues
-```bash
-# SSH to JuiceShop server
-ssh -i ~/.ssh/cybersec-lab-key.pem ec2-user@<juiceshop-private-ip>
-
-# Check Docker container status
-sudo docker ps
-sudo docker logs juice-shop
-
-# Verify network routing
-ip route show
-```
-
-#### Windows Domain Issues
-```bash
-# Check domain controller logs
-# RDP to DC and review Event Viewer
-# Windows Logs > System and Application
-
-# Verify DNS resolution
-nslookup cybersec.local <dc-ip>
-
-# Test domain connectivity
-Test-NetConnection -ComputerName cybersec.local -Port 389
-```
-
-### Resource Cleanup
-```bash
-# Destroy all resources
-terraform destroy
-
-# Verify all resources are deleted
-aws ec2 describe-instances --filters "Name=tag:Project,Values=CybersecurityPlayground"
-aws ec2 describe-vpcs --filters "Name=tag:Environment,Values=cybersec-playground"
-```
-
-## 💰 Cost Optimization
-
-### Estimated Monthly Costs
-| Component | Instance Type | Hours/Month | Estimated Cost |
-|-----------|---------------|-------------|----------------|
-| pfSense | t3.medium | 730 | ~$30 |
-| JuiceShop | t3.small | 730 | ~$15 |
-| Domain Controller | t3.medium | 730 | ~$30 |
-| Windows Client | t3.small | 730 | ~$15 |
-| **Total** | | | **~$90/month** |
-
-### Cost Reduction Strategies
-- Use `t3.micro` instances where possible (free tier eligible)
-- Stop instances when not in use
-- Implement auto-shutdown schedules
-- Use spot instances for testing environments
-- Set up AWS billing alerts
-
-## 📁 Project Structure
-
-```
-aws-cybersec-lab-terraform/
-├── README.md
-├── main.tf                     # Main configuration
-├── variables.tf                # Variable definitions
-├── outputs.tf                  # Output definitions
-├── terraform.tfvars.example    # Example configuration
-├── modules/
-│   ├── network/
-│   │   ├── main.tf            # VPC and networking
-│   │   ├── variables.tf
-│   │   └── outputs.tf
-│   ├── security/
-│   │   ├── main.tf            # Security groups
-│   │   ├── variables.tf
-│   │   └── outputs.tf
-│   ├── pfsense/
-│   │   ├── main.tf            # pfSense deployment
-│   │   ├── variables.tf
-│   │   ├── outputs.tf
-│   │   └── scripts/
-│   │       └── pfsense-config.sh
-│   ├── juiceshop/
-│   │   ├── main.tf            # JuiceShop deployment
-│   │   ├── variables.tf
-│   │   ├── outputs.tf
-│   │   └── scripts/
-│   │       └── juiceshop-setup.sh
-│   └── windows/
-│       ├── main.tf            # Windows AD deployment
-│       ├── variables.tf
-│       ├── outputs.tf
-│       └── scripts/
-│           ├── dc-setup.ps1
-│           └── client-setup.ps1
-└── docs/
-    ├── DEPLOYMENT.md
-    ├── TROUBLESHOOTING.md
-    └── EXERCISES.md
-```
+`bootstrap.sh` copies each template to its module path: `pfsense-main.tf`
+becomes `modules/pfsense/main.tf`, `pfsense-config.php.tftpl` becomes
+`modules/pfsense/scripts/pfsense-config.php`, `lab-destroy.sh` becomes
+`destroy.sh`.
 
 ## 🤝 Contributing
 
@@ -397,7 +214,7 @@ The full workflow is in [`docs/process/git-workflow.md`](docs/process/git-workfl
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
 
-## ⚠️ Disclaimer
+## ⚠ Disclaimer
 
 This infrastructure is designed for educational and testing purposes only. The deployed applications contain intentional vulnerabilities and should never be exposed to public networks or used in production environments. Always follow responsible disclosure practices and obtain proper authorization before conducting security testing.
 
@@ -413,7 +230,7 @@ This infrastructure is designed for educational and testing purposes only. The d
 
 - **Issues**: [GitHub Issues](https://github.com/cybrd0ne/cybersec-playground/issues)
 - **Discussions**: [GitHub Discussions](https://github.com/cybrd0ne/cybersec-playground/discussions)
-- **Documentation**: [Project Docs](https://github.com/cybrd0ne/cybersec-playground/docs)
+- **Documentation**: [Deployment guide](templates/aws/DEPLOYMENT_GUIDE.md)
 
 ---
 

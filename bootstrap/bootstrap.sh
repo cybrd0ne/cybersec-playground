@@ -1,7 +1,10 @@
 #!/bin/bash
 
-# Enhanced AWS Cybersecurity Playground Bootstrap Script
-# This script downloads Terraform files and sets up the complete infrastructure
+# AWS Cybersecurity Playground bootstrap.
+# Lays templates/aws out as projects/<name>/ (FILE_MAPPING_* below), applies the
+# bootstrap stack (state bucket, domain admin secret) and writes the lab's
+# backend.tf and terraform.tfvars. Then: cd projects/<name> && ./deploy.sh;
+# remove everything with ./destroy.sh.
 
 set -e  # Exit on any error
 
@@ -15,13 +18,11 @@ NC='\033[0m' # No Color
 # Configuration variables
 PROJECT_NAME="${CYBERSEC_PLAYGROUND_PROJECT:-aws-cybersec-lab}"
 AWS_REGION="${CYBERSEC_PLAYGROUND_AWS_REGION:-eu-west-1}"
-KEY_PAIR_NAME="${CYBERSEC_PLAYGROUND_KEY_PAIR_NAME:-cybersec-playground-key}"
 DOMAIN_ADMIN_PASSWORD="${CYBERSEC_PLAYGROUND_DOMAIN_ADMIN_PASSWORD:-}"
 DOMAIN_NAME="${CYBERSEC_PLAYGROUND_DOMAIN_NAME:-cybersec.local}"
 MANAGEMENT_IP="${CYBERSEC_PLAYGROUND_MANAGEMENT_IP:-}"
 OWNER="${CYBERSEC_PLAYGROUND_OWNER:-$(whoami)}"
 VPN_USERNAME="${CYBERSEC_PLAYGROUND_VPN_USERNAME:-cybersec-vpnuser}"
-FQDN="${CYBERSEC_PLAYGROUND_FQDN:-cybersec.local}"
 
 # File mapping for organizing Terraform files
 FILE_MAPPING_KEYS=(
@@ -45,7 +46,8 @@ FILE_MAPPING_KEYS=(
 	"pfsense-main.tf"
 	"pfsense-variables.tf"
 	"pfsense-outputs.tf"
-	"pfsense-config.sh.tftpl"
+	"pfsense-config.php.tftpl"
+	"openvpn-client.ovpn.tftpl"
 	# JuiceShop module
 	"juiceshop-main.tf"
 	"juiceshop-variables.tf"
@@ -57,6 +59,9 @@ FILE_MAPPING_KEYS=(
 	"windows-outputs.tf"
 	"windows-dc-setup.ps1.tftpl"
 	"windows-client-setup.ps1.tftpl"
+	# Lab scripts
+	"lab-deploy.sh"
+	"lab-destroy.sh"
 	# Documentation
 	"README.md"
 	"DEPLOYMENT_GUIDE.md"
@@ -83,7 +88,8 @@ FILE_MAPPING_VALUES=(
 	"modules/pfsense/main.tf"
 	"modules/pfsense/variables.tf"
 	"modules/pfsense/outputs.tf"
-	"modules/pfsense/scripts/pfsense-config.sh"
+	"modules/pfsense/scripts/pfsense-config.php"
+	"modules/pfsense/scripts/openvpn-client.ovpn"
 	# JuiceShop module
 	"modules/juiceshop/main.tf"
 	"modules/juiceshop/variables.tf"
@@ -95,6 +101,9 @@ FILE_MAPPING_VALUES=(
 	"modules/windows/outputs.tf"
 	"modules/windows/scripts/dc-setup.ps1"
 	"modules/windows/scripts/client-setup.ps1"
+	# Lab scripts
+	"deploy.sh"
+	"destroy.sh"
 	# Documentation
 	"README.md"
 	"docs/DEPLOYMENT_GUIDE.md"
@@ -146,6 +155,10 @@ get_public_ip() {
             print_warning "Could not detect public IP automatically"
             read -p "Enter your public IP address for management access: " MANAGEMENT_IP
         fi
+    fi
+    if [[ ! "$MANAGEMENT_IP" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; then
+        print_error "Not an IPv4 address: '$MANAGEMENT_IP'. Set CYBERSEC_PLAYGROUND_MANAGEMENT_IP and run again."
+        exit 1
     fi
 }
 
@@ -294,382 +307,111 @@ organize_terraform_files() {
 
 # Function to make scripts executable
 make_scripts_executable() {
-    print_status "Making scripts executable..."
-    
-    local script_files=(
-        "projects/${PROJECT_NAME}/modules/pfsense/scripts/pfsense-config.sh"
-        "projects/${PROJECT_NAME}/modules/juiceshop/scripts/juiceshop-setup.sh"
-    )
-    
-    for script in "${script_files[@]}"; do
-        if [ -f "$script" ]; then
-            chmod +x "$script"
-            print_status "Made executable: $script"
-        fi
-    done
-}
-
-# Function to create EC2 Key Pair
-create_key_pair() {
-    print_status "Managing EC2 Key Pair: $KEY_PAIR_NAME"
-    
-    if aws ec2 describe-key-pairs --key-names "$KEY_PAIR_NAME" --region "$AWS_REGION" &> /dev/null; then
-        print_warning "Key pair '$KEY_PAIR_NAME' already exists. Skipping creation."
-        return 0
-    fi
-    
-    print_status "Creating EC2 Key Pair: $KEY_PAIR_NAME"
-    
-    local key_material
-    if key_material=$(aws ec2 create-key-pair \
-        --key-name "$KEY_PAIR_NAME" \
-        --key-type ed25519 \
-        --key-format pem \
-        --region "$AWS_REGION" \
-        --query 'KeyMaterial' \
-        --output text); then
-        echo "$key_material" > "projects/${PROJECT_NAME}/${KEY_PAIR_NAME}.pem"
-        chmod 400 "projects/${PROJECT_NAME}/${KEY_PAIR_NAME}.pem"
-        print_success "Key pair created and saved to projects/${PROJECT_NAME}/${KEY_PAIR_NAME}.pem"
-    else
-        print_error "Failed to create EC2 Key Pair"
-        exit 1
-    fi
+    chmod 755 "$PROJECT_DIR/deploy.sh" "$PROJECT_DIR/destroy.sh"
+    print_status "Made executable: deploy.sh, destroy.sh"
 }
 
 # Function to deploy bootstrap resources
 deploy_bootstrap_resources() {
     print_status "Deploying bootstrap Terraform resources..."
-    
-    cd "projects/${PROJECT_NAME}/bootstrap"
-    
-    # Create bootstrap terraform.tfvars
-    cat > terraform.tfvars <<EOF
+
+    cat > "$PROJECT_DIR/bootstrap/terraform.tfvars" <<EOF
 aws_region = "$AWS_REGION"
 project_name = "$PROJECT_NAME"
-key_pair_name = "$KEY_PAIR_NAME"
 domain_name = "$DOMAIN_NAME"
 domain_admin_password = "$DOMAIN_ADMIN_PASSWORD"
-vpn_username = "$VPN_USERNAME"
 EOF
-    
-    # Initialize and apply bootstrap
-    terraform init
-    
-    print_status "Planning bootstrap deployment..."
-    terraform plan
-    
+    chmod 600 "$PROJECT_DIR/bootstrap/terraform.tfvars"
+
+    terraform -chdir="$PROJECT_DIR/bootstrap" init -input=false
+    terraform -chdir="$PROJECT_DIR/bootstrap" plan -input=false
+
     read -p "Deploy bootstrap resources? \(y/N\): " -n 1 -r
     echo
-    if [[ $REPLY =~ ^[Yy]$ ]]; then
-        print_status "Deploying bootstrap resources. This may take a few minutes..."
-        terraform apply -auto-approve
-        
-        if [ $? -eq 0 ]; then
-            print_success "Bootstrap resources deployed successfully"
-        else
-            print_error "Failed to deploy bootstrap resources"
-            exit 1
-        fi
-    else
-        print_warning "Bootstrap deployment skipped. You'll need to deploy manually."
-        cd ../..
-        return 1
+    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+        print_error "The lab needs the bootstrap stack (state bucket, domain admin secret). Nothing more was done."
+        exit 1
     fi
-    
-    cd ../..
-    return 0
+    print_status "Deploying bootstrap resources. This may take a few minutes..."
+    if ! terraform -chdir="$PROJECT_DIR/bootstrap" apply -auto-approve -input=false; then
+        print_error "Failed to deploy bootstrap resources"
+        exit 1
+    fi
+    print_success "Bootstrap resources deployed successfully"
 }
 
 # Function to create main project configuration
 create_main_config() {
     print_status "Creating main project configuration..."
-    
-    cd "$PROJECT_NAME"
-    
-    # Only proceed if bootstrap was deployed
-    if [ ! -d "bootstrap" ] || [ ! -f "bootstrap/terraform.tfstate" ]; then
-        print_warning "Bootstrap not deployed. Creating basic configuration."
-        create_basic_config
-        cd ..
-        return
-    fi
-    
-    # Get bootstrap outputs
+
     local secret_arn s3_bucket
-    secret_arn=$(cd bootstrap && terraform output -raw domain_password_secret_arn 2>/dev/null || echo "")
-    s3_bucket=$(cd bootstrap && terraform output -raw terraform_state_bucket 2>/dev/null || echo "")
-    
-    # Create backend configuration
-    if [ -n "$s3_bucket" ]; then
-        cat > backend.tf <<EOF
-# Terraform Backend Configuration
+    secret_arn=$(terraform -chdir="$PROJECT_DIR/bootstrap" output -raw domain_password_secret_arn)
+    s3_bucket=$(terraform -chdir="$PROJECT_DIR/bootstrap" output -raw terraform_state_bucket)
+
+    cat > "$PROJECT_DIR/backend.tf" <<EOF
+# Terraform backend, written by bootstrap/bootstrap.sh
 terraform {
   backend "s3" {
-    bucket         = "$s3_bucket"
-    key            = "terraform.tfstate"
-    region         = "$AWS_REGION"
-    encrypt        = true
-    use_lockfile   = true
+    bucket       = "$s3_bucket"
+    key          = "terraform.tfstate"
+    region       = "$AWS_REGION"
+    encrypt      = true
+    use_lockfile = true
   }
 }
 EOF
-        print_success "Remote backend configuration created"
-    fi
-    
-    # Create terraform.tfvars
-    cat > terraform.tfvars <<EOF
-# AWS Configuration
-aws_region = "$AWS_REGION"
-environment = "cybersec-playground"
-owner = "$OWNER"
-fqdn = "$FQDN"
 
-# Network Configuration
-vpc_cidr = "10.0.0.0/16"
-public_subnet_cidr = "10.0.1.0/24"
-private_subnet1_cidr = "10.0.2.0/24"
-private_subnet2_cidr = "10.0.3.0/24"
+    cat > "$PROJECT_DIR/terraform.tfvars" <<EOF
+# Written by bootstrap/bootstrap.sh; every other variable has a default
+# (variables.tf).
+aws_region  = "$AWS_REGION"
+environment = "$PROJECT_NAME"
+owner       = "$OWNER"
 
-# Security Configuration
+# The only address allowed to reach pfSense SSH and its web interface
 management_cidr = "${MANAGEMENT_IP}/32"
+
 vpn_username = "$VPN_USERNAME"
 
-# Instance Configuration
-pfsense_instance_type = "t3.medium"
-juiceshop_instance_type = "t3.small"
-dc_instance_type = "t3.medium"
-client_instance_type = "t3.small"
-
-# Access Configuration
-key_pair_name = "$KEY_PAIR_NAME"
-
-# Active Directory Configuration
-domain_name = "$DOMAIN_NAME"
+domain_name                = "$DOMAIN_NAME"
 domain_password_secret_arn = "$secret_arn"
-
-# Bootstrap Resources (for reference)
-terraform_state_bucket = "$s3_bucket"
 EOF
-    
-    print_success "Main configuration created with Secrets Manager integration"
-    cd ..
-}
+    chmod 600 "$PROJECT_DIR/terraform.tfvars"
 
-# Function to create basic config (fallback)
-create_basic_config() {
-    cat > terraform.tfvars <<EOF
-# AWS Configuration
-aws_region = "$AWS_REGION"
-environment = "cybersec-playground"
-owner = "$(whoami)"
-
-# Network Configuration
-vpc_cidr = "10.0.0.0/16"
-public_subnet_cidr = "10.0.1.0/24"
-private_subnet1_cidr = "10.0.2.0/24"
-private_subnet2_cidr = "10.0.3.0/24"
-
-# Security Configuration - UPDATE THIS TO YOUR IP!
-management_cidr = "${MANAGEMENT_IP}/32"
-vpn_username = "$VPN_USERNAME"
-
-# Instance Configuration
-pfsense_instance_type = "t3.medium"
-juiceshop_instance_type = "t3.small"
-dc_instance_type = "t3.medium"
-client_instance_type = "t3.small"
-
-# Access Configuration
-key_pair_name = "$KEY_PAIR_NAME"
-
-# Active Directory Configuration
-domain_name = "$DOMAIN_NAME"
-# domain_admin_password = "$DOMAIN_ADMIN_PASSWORD" # Risky since the password is not in the Secrete Manageer
+    # projects/ is another repository: keep the lab's secrets out of it.
+    cat > "$PROJECT_DIR/.gitignore" <<'EOF'
+# Written by bootstrap/bootstrap.sh: keys, VPN profiles, variables, state, plans
+*.pem
+*.ovpn
+*.tfvars
+*.tfstate
+*.tfstate.*
+*.tfplan
+.terraform/
 EOF
-}
-
-# Function to create deployment scripts
-create_deployment_scripts() {
-    print_status "Creating deployment and management scripts..."
-    
-    # Create deployment script
-    cat > "${PROJECT_NAME}/deploy.sh" <<'EOF'
-#!/bin/bash
-
-# Cybersecurity Playground Deployment Script for $PROJECT_NAME
-
-set -e
-
-GREEN='\033[0;32m'
-BLUE='\033[0;34m'
-YELLOW='\033[1;33m'
-NC='\033[0m'
-
-print_status() {
-    echo -e "${BLUE}[INFO]${NC} $1"
-}
-
-print_success() {
-    echo -e "${GREEN}[SUCCESS]${NC} $1"
-}
-
-print_warning() {
-    echo -e "${YELLOW}[WARNING]${NC} $1"
-}
-
-print_warning "This will deploy AWS resources that incur costs (~\$90/month)"
-print_warning "Make sure you understand the costs before proceeding"
-echo
-
-read -p "Continue with deployment? (y/N): " -n 1 -r
-echo
-if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-    print_status "Deployment cancelled."
-    exit 0
-fi
-
-print_status "Initializing Terraform..."
-terraform init
-
-print_status "Planning deployment..."
-terraform plan
-
-echo
-read -p "Apply the deployment plan? (y/N): " -n 1 -r
-echo
-if [[ $REPLY =~ ^[Yy]$ ]]; then
-    print_status "Deploying infrastructure..."
-    terraform apply
-    
-    if [ $? -eq 0 ]; then
-        print_success "Deployment completed successfully!"
-        echo
-        print_status "Infrastructure access details:"
-        terraform output
-    fi
-else
-    print_status "Deployment cancelled."
-fi
-EOF
-
-    # Create cleanup script
-    cat > "${PROJECT_NAME}/cleanup.sh" <<'EOF'
-#!/bin/bash
-
-# Cybersecurity Lab Cleanup Script
-
-set -e
-
-RED='\033[0;31m'
-YELLOW='\033[1;33m'
-BLUE='\033[0;34m'
-GREEN='\033[0;32m'
-NC='\033[0m'
-
-print_status() {
-    echo -e "${BLUE}[INFO]${NC} $1"
-}
-
-print_warning() {
-    echo -e "${YELLOW}[WARNING]${NC} $1"
-}
-
-print_error() {
-    echo -e "${RED}[ERROR]${NC} $1"
-}
-
-print_success() {
-    echo -e "${GREEN}[SUCCESS]${NC} $1"
-}
-
-print_error "⚠️  DESTRUCTIVE OPERATION WARNING ⚠️"
-print_warning "This will permanently destroy ALL infrastructure resources!"
-print_warning "This includes:"
-echo "  • All EC2 instances and data"
-echo "  • VPC and network configuration"
-echo "  • Security groups and settings"
-echo "  • Any data stored on the instances"
-echo
-print_warning "This action CANNOT be undone!"
-echo
-
-read -p "Type 'destroy' to confirm permanent deletion: " -r
-if [[ $REPLY != "destroy" ]]; then
-    print_status "Cleanup cancelled."
-    exit 0
-fi
-
-echo
-read -p "Are you absolutely sure? (yes/no): " -r
-if [[ $REPLY != "yes" ]]; then
-    print_status "Cleanup cancelled."
-    exit 0
-fi
-
-print_status "Destroying main infrastructure..."
-terraform destroy
-
-if [ -d "bootstrap" ]; then
-    echo
-    read -p "Also destroy bootstrap resources (S3, Secrets)? (y/N): " -n 1 -r
-    echo
-    if [[ $REPLY =~ ^[Yy]$ ]]; then
-        print_status "Destroying bootstrap resources..."
-        cd bootstrap
-        terraform destroy
-        cd ..
-    fi
-fi
-
-print_success "Cleanup completed."
-print_status "Don't forget to delete the EC2 key pair if you no longer need it:"
-echo "  aws ec2 delete-key-pair --key-name [your-key-name] --region [your-region]"
-EOF
-
-    # Make scripts executable
-    chmod +x "${PROJECT_NAME}/deploy.sh"
-    chmod +x "${PROJECT_NAME}/cleanup.sh"
-    
-    print_success "Deployment scripts created"
+    print_success "Wrote backend.tf, terraform.tfvars and .gitignore"
 }
 
 # Function to display summary
 display_summary() {
     echo
     echo "========================================"
-    echo -e "${GREEN}🎉 Bootstrap Setup Complete! 🎉${NC}"
+    echo -e "${GREEN}Bootstrap complete${NC}"
     echo "========================================"
     echo
-    echo "📁 Project Structure:"
-    echo "   projects/            # Projects using Terraform config"
-    echo "   |-$PROJECT_NAME/"
-    echo "   ├── bootstrap/           # Bootstrap Terraform config"
-    echo "   ├── modules/             # Main infrastructure modules"
-    echo "   ├── *.tf                 # Main Terraform files"
-    echo "   ├── terraform.tfvars     # Your configuration"
-    echo "   ├── deploy.sh            # Deployment script"
-    echo "   ├── cleanup.sh           # Cleanup script"
-    echo "   └── ${KEY_PAIR_NAME}.pem # EC2 Key Pair (keep secure!)"
+    echo "Project: $PROJECT_DIR"
+    echo "   bootstrap/        bootstrap stack (state bucket, domain admin secret)"
+    echo "   modules/          lab modules"
+    echo "   terraform.tfvars  your settings"
+    echo "   deploy.sh         create the lab"
+    echo "   destroy.sh        remove the lab and the bootstrap stack"
     echo
-    echo "🚀 Next Steps:"
-    echo "   1. cd projects/$PROJECT_NAME"
-    echo "   2. Review terraform.tfvars (especially management_cidr)"
-    echo "   3. Run: ./deploy.sh"
+    echo "Next:"
+    echo "   cd $PROJECT_DIR && ./deploy.sh"
     echo
-    echo "🔑 Important Security Notes:"
-    echo "   • Domain password is stored in AWS Secrets Manager"
-    echo "   • Management access limited to: ${MANAGEMENT_IP}/32"
-    echo "   • EC2 key pair saved as ${KEY_PAIR_NAME}.pem"
-    echo
-    echo "💰 Cost Estimate: ~\$90/month while running"
-    echo "   • Use ./cleanup.sh to destroy resources when done"
-    echo
-    echo "📚 Documentation:"
-    echo "   • README.md - Project overview"
-    echo "   • docs/DEPLOYMENT_GUIDE.md - Detailed setup guide"
-    echo
-    echo -e "${YELLOW}Happy Learning! 🎓🔐${NC}"
+    echo "Management access (pfSense SSH and web interface) is limited to ${MANAGEMENT_IP}/32."
+    echo "The VPN profile and an SSH key are written into the project directory by the apply."
+    echo "The lab costs money while it runs: ./destroy.sh removes all of it."
 }
 
 # Main execution
@@ -678,24 +420,19 @@ main() {
     echo -e "${BLUE}🔧 AWS Cybersecurity Lab Bootstrap 🔧${NC}"
     echo "========================================"
     echo
+    if [[ ! "$PROJECT_NAME" =~ ^[a-z][a-z0-9-]{1,30}$ ]]; then
+        print_error "CYBERSEC_PLAYGROUND_PROJECT must be 2-31 lower-case letters, digits or hyphens: '$PROJECT_NAME'"
+        exit 1
+    fi
     check_prerequisites
     get_public_ip
     generate_password
     create_directory_structure
+    PROJECT_DIR="$(pwd)/projects/$PROJECT_NAME"
     organize_terraform_files
     make_scripts_executable
-    create_key_pair
-    
-    if deploy_bootstrap_resources; then
-        create_main_config
-    else
-        print_warning "Continuing without bootstrap deployment"
-        cd "projects/$PROJECT_NAME"
-        create_basic_config
-        cd ..
-    fi
-    
-    create_deployment_scripts
+    deploy_bootstrap_resources
+    create_main_config
     display_summary
 }
 

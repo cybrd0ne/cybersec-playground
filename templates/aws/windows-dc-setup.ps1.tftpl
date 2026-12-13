@@ -1,103 +1,88 @@
-<persist>true</persist>
 <powershell>
-# Domain Controller Setup Script
-# This script promotes a Windows Server to Domain Controller
+# Domain controller setup (Windows Server 2022), run once by EC2Launch as user
+# data. Rendered by templatefile() in the windows module.
+#
+#   1. read the domain admin password from Secrets Manager (retries until the
+#      instance reaches the internet through pfSense)
+#   2. install AD DS, make the local Administrator the future domain admin
+#   3. after the promotion reboot, a one-shot task adds the DNS forwarder and
+#      the deliberately weak training account, then removes itself
+#   4. create the forest; the server reboots
+#
+# Log: C:\LabSetup\dc-setup.log
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = 'Stop'
+New-Item -Path 'C:\LabSetup' -ItemType Directory -Force | Out-Null
+Start-Transcript -Path 'C:\LabSetup\dc-setup.log' -Append
 
-# Create log directory
-New-Item -Path "C:\DCSetup" -ItemType Directory -Force
-Start-Transcript -Path "C:\DCSetup\dc-setup.log" -Append
+function Get-DomainAdminPassword {
+    Import-Module AWSPowerShell -ErrorAction SilentlyContinue
+    for ($i = 1; $i -le 120; $i++) {
+        try {
+            if (Get-Command Get-SECSecretValue -ErrorAction SilentlyContinue) {
+                $json = (Get-SECSecretValue -SecretId '${secret_arn}' -Region '${region}').SecretString
+            } else {
+                $json = & aws secretsmanager get-secret-value --secret-id '${secret_arn}' --region '${region}' --query SecretString --output text
+                if ($LASTEXITCODE -ne 0) { throw "aws cli exit $LASTEXITCODE" }
+            }
+            return ($json | ConvertFrom-Json).password
+        } catch {
+            Write-Output "secret not readable yet (attempt $i): $($_.Exception.Message)"
+            Start-Sleep -Seconds 15
+        }
+    }
+    throw 'cannot read the domain admin password from Secrets Manager after 30 minutes'
+}
 
 try {
-    Write-Output "Starting Domain Controller setup at $(Get-Date)"
-    
-    # Configure network route through pfSense (optional, AWS handles routing)
-    Write-Output "Configuring network routing..."
-    try {
-	Get-NetRoute -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
-        New-NetRoute -DestinationPrefix "0.0.0.0/0" -NextHop "${pfsense_ip}" -InterfaceAlias "Ethernet" -ErrorAction SilentlyContinue
-        Write-Output "Default route updated to use pfSense gateway: ${pfsense_ip}"
-    } catch {
-        Write-Warning "Could not configure custom route, using default AWS routing"
-    }
+    Write-Output "DC setup started $(Get-Date -Format o)"
+    $password = Get-DomainAdminPassword
+    $secure = ConvertTo-SecureString $password -AsPlainText -Force
 
-    # Set DNS to self (will be updated after promotion)
-    $networkAdapter = Get-NetAdapter | Where-Object {$_.Status -eq "Up"} | Select-Object -First 1
-    Write-Output "Configuring DNS on adapter: $($networkAdapter.Name)"
-    Set-DnsClientServerAddress -InterfaceIndex $networkAdapter.ifIndex -ServerAddresses "127.0.0.1"
+    Install-WindowsFeature -Name AD-Domain-Services -IncludeManagementTools | Out-Null
+    Write-Output 'AD DS role installed'
 
-    # Install AD DS role
-    Write-Output "Installing Active Directory Domain Services role..."
-    $installResult = Install-WindowsFeature -Name AD-Domain-Services -IncludeManagementTools
-    if ($installResult.Success) {
-        Write-Output "AD-Domain-Services installed successfully"
-    } else {
-        throw "Failed to install AD-Domain-Services: $($installResult.ExitCode)"
-    }
+    # The local Administrator becomes the domain Administrator.
+    Set-LocalUser -Name 'Administrator' -Password $secure
+    Enable-LocalUser -Name 'Administrator'
 
-    # Create a post-reboot script
-    $postRebootScript = @'
-# Your post-reboot commands here
-Import-Module ActiveDirectory
-New-ADUser -Name "Merk Vand" -SamAccountName "${username}" -AccountPassword (ConvertTo-SecureString "${password}" -AsPlainText -Force) -Enabled $true
-
-# Remove this scheduled task after running
-Unregister-ScheduledTask -TaskName "PostDCPromotionScript" -Confirm:$false
+    $post = @'
+$ErrorActionPreference = 'Continue'
+Start-Transcript -Path 'C:\LabSetup\dc-post-promotion.log' -Append
+for ($i = 1; $i -le 60; $i++) {
+    try { Get-ADDomain -ErrorAction Stop | Out-Null; break } catch { Start-Sleep -Seconds 10 }
+}
+Add-DnsServerForwarder -IPAddress '${dns_forwarder}' -ErrorAction SilentlyContinue
+if (-not (Get-ADUser -Filter "SamAccountName -eq '${weak_username}'" -ErrorAction SilentlyContinue)) {
+    New-ADUser -Name '${weak_username}' -SamAccountName '${weak_username}' `
+        -AccountPassword (ConvertTo-SecureString '${weak_password}' -AsPlainText -Force) `
+        -Enabled $true -PasswordNeverExpires $true
+    Write-Output 'training account created'
+}
+Unregister-ScheduledTask -TaskName 'LabPostPromotion' -Confirm:$false
+Stop-Transcript
 '@
-
-    Set-Content -Path "C:\DCSetup\post-reboot.ps1" -Value $postRebootScript
-
-    # Create scheduled task to run at startup
-    $action = New-ScheduledTaskAction -Execute 'Powershell.exe' -Argument '-ExecutionPolicy Bypass -File C:\DCSetup\post-reboot.ps1'
+    Set-Content -Path 'C:\LabSetup\post-promotion.ps1' -Value $post
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File C:\LabSetup\post-promotion.ps1'
     $trigger = New-ScheduledTaskTrigger -AtStartup
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-    $principal = New-ScheduledTaskPrincipal -UserId "SYSTEM" -LogonType ServiceAccount -RunLevel Highest
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    Register-ScheduledTask -TaskName 'LabPostPromotion' -Action $action -Trigger $trigger -Principal $principal -Force | Out-Null
 
-    Register-ScheduledTask -TaskName "PostDCPromotionScript" -Action $action -Trigger $trigger -Settings $settings -Principal $principal
-
-    # Prepare for domain promotion
-    # Set local Administrator password (will become domain Administrator password)
-    net user Administrator "${domain_admin_password}"
-    Write-Output "Promoting server to Domain Controller..."
-    # Prepare safe mode password (DSRM password)
-    $securePassword = ConvertTo-SecureString "${domain_admin_password}" -AsPlainText -Force
-    
-    # Import the ADDSDeployment module
-    Import-Module ADDSDeployment -Force
-    
-    # Install new forest
+    Write-Output 'promoting to the first domain controller of ${domain_name}'
+    Import-Module ADDSDeployment
     Install-ADDSForest `
-        -DomainName "${domain_name}" `
-        -DomainNetbiosName "CYBERSEC" `
-        -DomainMode "WinThreshold" `
-        -ForestMode "WinThreshold" `
-        -DatabasePath "C:\Windows\NTDS" `
-        -LogPath "C:\Windows\NTDS" `
-        -SysvolPath "C:\Windows\SYSVOL" `
-        -SafeModeAdministratorPassword $securePassword `
+        -DomainName '${domain_name}' `
+        -DomainNetbiosName '${netbios_name}' `
+        -DomainMode 'WinThreshold' `
+        -ForestMode 'WinThreshold' `
+        -SafeModeAdministratorPassword $secure `
         -InstallDns:$true `
         -NoRebootOnCompletion:$false `
         -Force:$true
-
-    Write-Output "Domain Controller promotion completed successfully!"
-    
 } catch {
-    Write-Error "Error during DC setup: $($_.Exception.Message)"
-    Write-Output "Stack trace: $($_.Exception.StackTrace)"
-    
-    # Log error details
-    $errorDetails = @{
-        Error = $_.Exception.Message
-        StackTrace = $_.Exception.StackTrace
-        Timestamp = Get-Date
-    }
-    $errorDetails | ConvertTo-Json | Out-File "C:\DCSetup\error.json"
-    
+    Write-Output "DC setup failed: $($_.Exception.Message)"
+    $_ | Out-String | Set-Content -Path 'C:\LabSetup\dc-setup-error.txt'
 } finally {
-    Write-Output "Domain Controller setup process finished at $(Get-Date)"
     Stop-Transcript
 }
-
-# The system will automatically reboot after domain promotion
 </powershell>

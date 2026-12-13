@@ -1,37 +1,52 @@
-# Enhanced pfSense Module Variables
+# pfSense Module Variables
 
-variable "vpc_id" {
-  description = "ID of the VPC"
+variable "environment" {
+  description = "Environment name, prefix of every resource name"
   type        = string
 }
 
 variable "public_subnet_id" {
-  description = "ID of the public subnet"
+  description = "ID of the public subnet (pfSense WAN)"
+  type        = string
+}
+
+variable "public_subnet_cidr" {
+  description = "CIDR of the public subnet; pfSense WAN takes its .10 address"
   type        = string
 }
 
 variable "private_subnet1_id" {
-  description = "ID of private subnet 1"
+  description = "ID of private subnet 1 (pfSense LAN, Juice Shop)"
+  type        = string
+}
+
+variable "private_subnet1_cidr" {
+  description = "CIDR of private subnet 1; pfSense LAN takes its .10 address"
   type        = string
 }
 
 variable "private_subnet2_id" {
-  description = "ID of private subnet 2"
+  description = "ID of private subnet 2 (pfSense LAN2, Windows domain)"
+  type        = string
+}
+
+variable "private_subnet2_cidr" {
+  description = "CIDR of private subnet 2; pfSense LAN2 takes its .10 address"
   type        = string
 }
 
 variable "private1_route_table_id" {
-  description = "ID of private subnet 1 route table"
+  description = "Route table of private subnet 1; its default route points at pfSense LAN"
   type        = string
 }
 
 variable "private2_route_table_id" {
-  description = "ID of private subnet 2 route table"
+  description = "Route table of private subnet 2; its default route points at pfSense LAN2"
   type        = string
 }
 
 variable "pfsense_ami_id" {
-  description = "AMI ID for pfSense"
+  description = "AMI ID for pfSense Plus (AWS Marketplace, subscription required)"
   type        = string
 }
 
@@ -41,27 +56,26 @@ variable "instance_type" {
 }
 
 variable "key_pair_name" {
-  description = "Key pair name for SSH access"
+  description = "EC2 key pair installed for the admin user"
   type        = string
+}
+
+variable "ssh_private_key_pem" {
+  description = "Private key of the key pair, used to configure pfSense over SSH"
+  type        = string
+  sensitive   = true
 }
 
 variable "pfsense_sg_id" {
-  description = "Security Group ID for pfSense"
+  description = "Security group ID for pfSense"
   type        = string
 }
 
-variable "environment" {
-  description = "Environment name"
+variable "management_cidr" {
+  description = "CIDR allowed to reach SSH and the web interface"
   type        = string
 }
 
-variable "aws_region" {
-  description = "AWS region for resources"
-  type        = string
-  default     = "us-east-1"
-}
-
-# OpenVPN Configuration Variables
 variable "vpn_username" {
   description = "OpenVPN username"
   type        = string
@@ -70,33 +84,29 @@ variable "vpn_username" {
 variable "vpn_port" {
   description = "OpenVPN server port"
   type        = number
-  default     = 1194
 }
 
 variable "vpn_protocol" {
   description = "OpenVPN protocol (udp or tcp)"
   type        = string
-  default     = "udp"
-
-  validation {
-    condition     = contains(["udp", "tcp"], var.vpn_protocol)
-    error_message = "VPN protocol must be either 'udp' or 'tcp'."
-  }
 }
 
-variable "vpn_subnet" {
-  description = "OpenVPN client subnet"
+variable "vpn_cidr" {
+  description = "OpenVPN client tunnel network"
   type        = string
-  default     = "10.8.0.0/24"
 }
 
-variable "enable_vpn_logging" {
-  description = "Enable detailed OpenVPN logging"
-  type        = bool
-  default     = true
+variable "domain_name" {
+  description = "Active Directory domain, pushed to VPN clients as their DNS domain"
+  type        = string
 }
 
-variable "fqdn" {
-  description = "address to be used for pfSense setup"
+variable "domain_controller_ip" {
+  description = "Domain controller address, pushed to VPN clients as their first DNS server"
+  type        = string
+}
+
+variable "output_dir" {
+  description = "Directory the VPN client profile is written to"
   type        = string
 }
