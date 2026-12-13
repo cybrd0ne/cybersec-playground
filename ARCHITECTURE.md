@@ -27,11 +27,11 @@ under `projects/`.
 | Component | Path | Responsibility | Talks to |
 |---|---|---|---|
 | Bootstrap script | `bootstrap/bootstrap.sh` | Checks prerequisites, lays the templates out as a lab project, creates the key pair, applies the bootstrap stack, writes `backend.tf` and `terraform.tfvars` | AWS CLI, Terraform |
-| Bootstrap stack | `templates/aws/bootstrap-*.tf` | S3 state bucket (versioned, encrypted, locked), Secrets Manager secrets (domain admin, VPN), execution role, SSM parameters | AWS |
+| Bootstrap stack | `templates/aws/bootstrap-*.tf` | S3 state bucket (versioned, encrypted, locked), Secrets Manager secrets (domain admin; a VPN secret the lab does not read), execution role, SSM parameters | AWS |
 | Root module | `templates/aws/main.tf`, `variables.tf`, `outputs.tf` | Providers, AMI lookups, the domain secret, wiring of the modules | the modules below |
 | network | `templates/aws/network-*.tf` | VPC, one public and two private subnets, route tables, default routes through pfSense | pfsense |
 | security | `templates/aws/security-*.tf` | Security groups for pfSense, Juice Shop, Windows, VPN clients | network |
-| pfsense | `templates/aws/pfsense-*.tf`, `pfsense-config.sh.tftpl` | Firewall with three interfaces (WAN, LAN1, LAN2), Elastic IP, OpenVPN; reads the VPN secret at boot | network, security, Secrets Manager |
+| pfsense | `templates/aws/pfsense-*.tf`, `pfsense-config.sh.tftpl` | Firewall with three interfaces (WAN, LAN1, LAN2), Elastic IP, OpenVPN; creates its own VPN secret and reads it at boot | network, security, Secrets Manager |
 | juiceshop | `templates/aws/juiceshop-*.tf`, `juiceshop-setup.sh.tftpl` | Juice Shop in Docker on Amazon Linux, private subnet 1 | pfsense |
 | windows | `templates/aws/windows-*.tf`, `windows-*-setup.ps1.tftpl` | Domain controller and a domain-joined client, private subnet 2 | pfsense |
 | Lab projects | `projects/` (git submodule) | Bootstrapped labs and lab material, in a separate repository | — |
@@ -89,7 +89,7 @@ Lab resources are named `${var.environment}-<role>`, bootstrap stack resources
 | Job | The mechanism |
 |---|---|
 | Lay out a lab project from the templates | `bootstrap/bootstrap.sh` (`FILE_MAPPING_KEYS`, `FILE_MAPPING_VALUES`) |
-| Keep a password or VPN credential | Secrets Manager, created by the bootstrap stack |
+| Keep a password or VPN credential | Secrets Manager (the domain admin password from the bootstrap stack; the VPN credentials from the pfsense module) |
 | Running every check | `make ci` (`tools/harness/ci-local.sh`) |
 | Recording a structural decision | `tools/harness/adr.sh` |
 
@@ -108,3 +108,8 @@ issue numbers once they are.
 - `pfsense-config.sh.tftpl` references an unassigned `$nl`; the user-data
   templates are not linted after rendering.
 - `README.md` links a `LICENSE` file that does not exist.
+- Two VPN secrets exist: the bootstrap stack's (`bootstrap-main.tf`) and the
+  pfsense module's (`pfsense-main.tf`); pfSense reads only its own.
+- `main.tf` and `bootstrap-main.tf` declare `required_version = ">= 1.0"`,
+  while the `backend.tf` that `bootstrap.sh` writes needs 1.11
+  (`use_lockfile`).

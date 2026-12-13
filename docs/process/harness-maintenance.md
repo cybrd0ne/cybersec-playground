@@ -100,7 +100,7 @@ then removing again what is listed as left out and keeping the local changes.
 | Local change | Where |
 |---|---|
 | `.tfvars` files count as secret material | `tools/harness/guard.sh`, `.claude/settings.json`, tests in `tools/tests/test-harness-guard.sh` |
-| `terraform fmt`, `yamllint` and `markdownlint` read the tracked files, not a walk of the tree (they stay out of the submodule) | `tools/harness/verify.sh` |
+| `terraform fmt`, `tflint`, `yamllint` and `markdownlint` read the tracked files, not a walk of the tree (they stay out of the submodule) | `tools/harness/verify.sh` |
 | gitleaks leaves out the submodule and the guard's test fixtures | `.gitleaks.toml` |
 | Rules for the lab templates and the bootstrap script | `docs/process/scoped/lab-templates.md` |
 | Bootstrap layout and `terraform validate` checks; the harness tests | `tools/verify.local.sh` |

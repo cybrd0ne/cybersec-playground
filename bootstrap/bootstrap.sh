@@ -701,6 +701,6 @@ main() {
 
 # Execute main function, unless the file is sourced (tools/verify.local.sh
 # reads the file mapping from it).
-if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
     main "$@"
 fi

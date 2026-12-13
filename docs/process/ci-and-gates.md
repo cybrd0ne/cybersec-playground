@@ -17,7 +17,7 @@ is never verified from here.
 | json | `*.json` | `jq empty` |
 | yaml | `*.yml`, `*.yaml` | `yamllint` |
 | workflows | `.github/workflows` | actions pinned to a commit; `actionlint` |
-| terraform | `*.tf` | `terraform fmt -check` in each directory holding tracked `.tf` files; `tflint` when installed |
+| terraform | `*.tf` | `terraform fmt -check`, and `tflint` when installed, in each directory holding tracked `.tf` files |
 | web | `*.html` | `html-validate` or `htmlhint` |
 | markdown | `*.md` | `markdownlint` |
 | project | `tools/verify.local.sh` | this repository's own checks (below) |

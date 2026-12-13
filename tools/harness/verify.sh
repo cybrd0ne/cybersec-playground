@@ -254,7 +254,11 @@ verify_terraform() {
     run terraform "$d: ${tf} validate" "${tf}" "${tf}" -chdir="$d" validate -no-color
   done < <(dirs_of '\.tf$')
   if command -v tflint >/dev/null 2>&1; then
-    run terraform "tflint" tflint tflint --recursive
+    # Per directory of tracked files: --recursive would enter submodules.
+    while IFS= read -r d; do
+      [[ -n "$d" ]] || continue
+      run terraform "$d: tflint" tflint tflint --chdir="$d"
+    done < <(dirs_of '\.tf$')
   fi
 }
 

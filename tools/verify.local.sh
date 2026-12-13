@@ -41,13 +41,18 @@ source "${root}/bootstrap/bootstrap.sh"
 for key in "${FILE_MAPPING_KEYS[@]}"; do
   [[ -f "${src}/${key}" ]] || fail "bootstrap.sh maps ${key}, which is not in templates/aws/: fix the name or remove the pair"
 done
+files="$(git -C "${root}" ls-files -co --exclude-standard -- templates/aws)" \
+  || { fail "git ls-files failed: cannot list templates/aws"; files=""; }
+[[ -n "${files}" ]] || fail "templates/aws/ lists no files: the mapping check checked nothing"
 while IFS= read -r f; do
+  [[ -n "${f}" ]] || continue
   name="${f##*/}" mapped="false"
-  for key in "${FILE_MAPPING_KEYS[@]}" "${UNMAPPED[@]}"; do
+  # ${arr[@]+...}: an empty array is "unbound" under set -u on bash 3.2.
+  for key in "${FILE_MAPPING_KEYS[@]}" ${UNMAPPED[@]+"${UNMAPPED[@]}"}; do
     [[ "${key}" == "${name}" ]] && { mapped="true"; break; }
   done
   [[ "${mapped}" == "true" ]] || fail "templates/aws/${name} is not mapped by bootstrap.sh: add it to FILE_MAPPING_KEYS and FILE_MAPPING_VALUES, or to UNMAPPED in tools/verify.local.sh"
-done < <(git -C "${root}" ls-files -co --exclude-standard -- templates/aws)
+done <<< "${files}"
 
 # --- 2. terraform validate of the laid-out project ------------------------------
 step "terraform validate (templates laid out as bootstrap.sh does)"

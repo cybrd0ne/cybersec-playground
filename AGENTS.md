@@ -127,7 +127,7 @@ touched.
 - **User data is `*.tftpl`.** Rendered by `templatefile()`: `$${` for a literal
   `${`; not runnable or lintable as it stands.
 - **`projects/` is a submodule** (a separate repository with the bootstrapped
-  labs and third-party lab material). Never edit, scan or verify it from here.
+  labs and third-party lab material). Never edit it from here; the checks leave it out.
 - Terraform >= 1.11: the `backend.tf` that `bootstrap.sh` writes uses S3
   native locking (`use_lockfile`). CI pins the version in
   `.github/workflows/ci.yml`. AWS provider docs: registry.terraform.io.
