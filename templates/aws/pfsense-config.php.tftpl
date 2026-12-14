@@ -278,13 +278,36 @@ lab_say("login protection: ${management_cidr} is never blocked");
 
 // --- apply ------------------------------------------------------------------------------
 write_config(LAB . " VPN lab configuration");
+// User lookups (getUserEntry, local_backed) go through a cached name index
+// built before this script added the VPN user: rebuild it.
+if (function_exists('index_users')) {
+	$rebuilt = index_users();
+	if (is_array($rebuilt)) {
+		$GLOBALS['userindex'] = $rebuilt;
+	}
+}
+
+// What pfSense sees for a user, without secrets: for the failure message.
+function lab_user_seen($name)
+{
+	$entry = function_exists('getUserEntry') ? getUserEntry($name) : null;
+	if (is_array($entry) && isset($entry['item']) && is_array($entry['item'])) {
+		$entry = $entry['item'];
+	}
+	if (!is_array($entry) || empty($entry)) {
+		return "getUserEntry('" . $name . "') finds no user";
+	}
+	$fields = array_values(array_intersect(array('bcrypt-hash', 'sha512-hash', 'password', 'md5-hash', 'disabled', 'expires'), array_keys($entry)));
+	return "getUserEntry('" . $name . "') finds a user with fields: " . implode(', ', $fields);
+}
+
 // OpenVPN (Local Database) and the web interface authenticate against the
 // configuration: prove both passwords work before reporting success.
 if (!local_backed($vpn_user, $vpn_pass)) {
-	lab_fail("the VPN user cannot authenticate with its password");
+	lab_fail("the VPN user cannot authenticate with its password (" . lab_user_seen($vpn_user) . ")");
 }
 if (!local_backed('admin', $admin_pass)) {
-	lab_fail("the admin user cannot authenticate with the new password");
+	lab_fail("the admin user cannot authenticate with the new password (" . lab_user_seen('admin') . ")");
 }
 interface_configure('lan', true);
 interface_configure('opt1', true);

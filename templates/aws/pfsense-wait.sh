@@ -44,10 +44,12 @@ while :; do
 done
 
 # --- 2. SSH -------------------------------------------------------------------
+# ssh_ok: one login as admin; SSH's own error goes to $ssh_error.
+ssh_error=""
 ssh_ok() {
-  ssh -i "${KEY_FILE}" -o BatchMode=yes -o ConnectTimeout=5 -o IdentitiesOnly=yes \
+  ssh_error="$(ssh -i "${KEY_FILE}" -o BatchMode=yes -o ConnectTimeout=8 -o IdentitiesOnly=yes \
     -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR \
-    "admin@${HOST}" true </dev/null >/dev/null 2>&1
+    "admin@${HOST}" true </dev/null 2>&1 >/dev/null)"
 }
 for attempt in $(seq 1 "${ssh_attempts}"); do
   sleep 20
@@ -55,7 +57,7 @@ for attempt in $(seq 1 "${ssh_attempts}"); do
     say "SSH to admin@${HOST} works (attempt ${attempt})"
     exit 0
   fi
-  say "SSH attempt ${attempt} of ${ssh_attempts} failed"
+  say "SSH attempt ${attempt} of ${ssh_attempts} failed: ${ssh_error:-no message}"
 done
 
 # --- 3. why not ---------------------------------------------------------------
@@ -63,4 +65,4 @@ me="$(curl -fsS --max-time 5 https://checkip.amazonaws.com 2>/dev/null | tr -d '
 if [[ -n "${me}" && "${MANAGEMENT_CIDR}" == */32 && "${MANAGEMENT_CIDR%/32}" != "${me}" ]]; then
   fail "pfSense booted, but this machine's address is ${me} and management_cidr is ${MANAGEMENT_CIDR}: the security group drops SSH. Set management_cidr = \"${me}/32\" in terraform.tfvars and run ./deploy.sh again."
 fi
-fail "pfSense booted and the security group admits ${MANAGEMENT_CIDR} (this machine: ${me:-unknown}), but SSH to admin@${HOST} failed ${ssh_attempts} times: pfSense blocks it (its sshguard login protection, or its WAN rules). See 'Troubleshooting' in docs/DEPLOYMENT_GUIDE.md (EC2 serial console)."
+fail "pfSense booted and the security group admits ${MANAGEMENT_CIDR} (this machine: ${me:-unknown}), but SSH to admin@${HOST} failed ${ssh_attempts} times (last: ${ssh_error:-no message}): pfSense blocks it (its sshguard login protection, or its WAN rules). See 'Troubleshooting' in docs/DEPLOYMENT_GUIDE.md (EC2 serial console)."
