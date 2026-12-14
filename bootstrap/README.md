@@ -47,8 +47,35 @@ See [templates/aws/DEPLOYMENT_GUIDE.md](../templates/aws/DEPLOYMENT_GUIDE.md).
 ## Before the first run
 
 - Subscribe to **pfSense Plus** in the AWS Marketplace for the account.
-- Credentials whose permissions cover EC2 and VPC, IAM roles and instance
-  profiles, S3, Secrets Manager and SSM parameters in the region.
+- Credentials that may build the lab. Use a temporary user made for it
+  (below) rather than an administrator or the root user.
+
+## A temporary user for the lab
+
+`bootstrap/lab-user.sh` creates, with an administrator profile, an IAM user
+that can build and remove one lab and nothing else, and puts its access key
+straight into an AWS CLI profile (the secret is never printed). Its policy,
+`bootstrap/lab-deployer-policy.json`, allows EC2 and VPC actions in the region
+and only the IAM roles, instance profiles, state bucket, secrets and SSM
+parameters named after the project; it denies everything after an expiry
+date (7 days by default).
+
+```bash
+bootstrap/lab-user.sh create --admin-profile <admin> --project my-lab   # profile "lab"
+export AWS_PROFILE=lab
+CYBERSEC_PLAYGROUND_PROJECT=my-lab bash bootstrap/bootstrap.sh
+cd projects/my-lab && ./deploy.sh
+# ... use the lab ...
+./destroy.sh
+bootstrap/lab-user.sh delete --admin-profile <admin>   # keys, policy, user, profile "lab"
+```
+
+`status` shows what exists, the expiry, and whether the profile works;
+`--dry-run` shows what `create` or `delete` would change; `create` again
+updates the policy (and the expiry) and keeps a working key (`--rotate`
+replaces it). After the expiry the user can do nothing: run `./destroy.sh`
+with the administrator profile. A step that fails with `AccessDenied` names
+the missing action; add it to the policy file and run `create` again.
 
 ## Files it writes
 

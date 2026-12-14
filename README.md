@@ -101,6 +101,10 @@ current design is in [`ARCHITECTURE.md`](ARCHITECTURE.md).
 git clone --recurse-submodules https://github.com/cybrd0ne/cybersec-playground.git
 cd cybersec-playground
 
+# 0. A temporary IAM user for this lab, with your administrator profile
+bootstrap/lab-user.sh create --admin-profile <admin> --project my-lab
+export AWS_PROFILE=lab
+
 # 1. Lay out a lab project and create its bootstrap stack (state bucket, domain admin secret)
 CYBERSEC_PLAYGROUND_PROJECT=my-lab bash bootstrap/bootstrap.sh
 
@@ -112,8 +116,9 @@ cd projects/my-lab
 terraform output -raw vpn_password
 terraform output -raw next_steps
 
-# 4. Remove everything when you are done
+# 4. Remove everything when you are done, then the temporary user
 ./destroy.sh
+cd ../.. && bootstrap/lab-user.sh delete --admin-profile <admin>
 ```
 
 `bootstrap.sh` takes its settings from `CYBERSEC_PLAYGROUND_*` environment

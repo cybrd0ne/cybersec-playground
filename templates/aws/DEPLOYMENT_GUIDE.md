@@ -25,7 +25,9 @@ a username and password.
 - A subscription to **pfSense Plus** in the AWS Marketplace, accepted once
   for the account. Without it the apply fails when it launches pfSense.
 - `terraform` 1.11 or later, the AWS CLI with credentials, and an OpenVPN
-  client (Tunnelblick or OpenVPN Connect on macOS).
+  client (Tunnelblick or OpenVPN Connect on macOS). The repository's
+  `bootstrap/lab-user.sh` creates a temporary IAM user limited to one lab;
+  see its `bootstrap/README.md`.
 
 ## Deploy
 

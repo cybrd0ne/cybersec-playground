@@ -13,6 +13,10 @@
 #                         terraform is not installed (FAIL with --strict or
 #                         HARNESS_VERIFY_STRICT=1)
 #   3. user-data          the *.tftpl templates rendered with sample values,
+#                         then shellcheck / php -l / the PowerShell parser (each
+#                         SKIP when its tool is not installed) and the VPN
+#                         profile's required directives
+#   4. tests              tools/tests/test-*.sh (the harness, bootstrap/lab-user.sh)
 #
 # Usage: tools/verify.local.sh
 # Needs: bash, git, jq, perl; terraform for check 2 (network on its first run).
@@ -186,9 +190,9 @@ EOF
   fi
 fi
 
-# --- 4. harness tests ----------------------------------------------------------
-step "harness tests"
-for t in "${root}"/tools/tests/test-harness-*.sh; do
+# --- 4. tests: the harness, bootstrap/lab-user.sh -----------------------------
+step "tests"
+for t in "${root}"/tools/tests/test-*.sh; do
   [[ -f "${t}" ]] || continue
   if bash "${t}" > "${tmp}/test.log" 2>&1; then
     printf 'verify.local: PASS %s (%s)\n' "${t#"${root}/"}" "$(tail -1 "${tmp}/test.log")"

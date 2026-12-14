@@ -43,8 +43,9 @@ runnable as they stand, so no shell verifier selects them.
    PowerShell parser for the Windows scripts, the required directives of the
    VPN profile. A missing linter is a SKIP; the CI runner has PHP and
    PowerShell.
-4. **Harness tests.** `tools/tests/test-harness-*.sh`: the guard, decision
-   records and adapters, the Pages check, and the harness map.
+4. **Tests.** `tools/tests/test-*.sh`: the guard, decision records and
+   adapters, the Pages check, the harness map, and the policy and input
+   checks of `bootstrap/lab-user.sh`.
 
 - A verifier whose tool is not installed is reported as **SKIP**. With
   `--strict` it fails.
