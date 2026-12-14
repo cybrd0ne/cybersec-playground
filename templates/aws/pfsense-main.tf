@@ -168,6 +168,11 @@ resource "aws_instance" "pfsense" {
     device_index         = 2
   }
 
+  # Netgate's AWS image reads key=value user data: mgmtnet makes it create
+  # its own WAN rules for SSH and HTTPS from the management network.
+  user_data                   = "mgmtnet=${var.management_cidr}"
+  user_data_replace_on_change = true
+
   root_block_device {
     volume_type           = "gp3"
     volume_size           = 20
@@ -224,16 +229,37 @@ locals {
   })
 }
 
+# Wait for pfSense to boot (its console log), then for SSH; fail within about
+# 90 seconds of boot, with the reason, instead of letting the provisioner
+# below retry silently until its timeout.
+resource "terraform_data" "pfsense_ready" {
+  triggers_replace = [aws_instance.pfsense.id]
+
+  provisioner "local-exec" {
+    command = "bash '${path.module}/scripts/wait-for-ssh.sh'"
+    environment = {
+      INSTANCE_ID     = aws_instance.pfsense.id
+      HOST            = aws_eip.pfsense.public_ip
+      REGION          = var.aws_region
+      KEY_FILE        = var.ssh_private_key_path
+      MANAGEMENT_CIDR = var.management_cidr
+    }
+  }
+
+  depends_on = [aws_eip_association.pfsense]
+}
+
 resource "terraform_data" "pfsense_config" {
   # Runs again when the instance is replaced or the configuration changes.
   triggers_replace = [aws_instance.pfsense.id, sha256(local.config_php)]
 
+  # SSH already answered in pfsense_ready: a short timeout is enough.
   connection {
     type        = "ssh"
     host        = aws_eip.pfsense.public_ip
     user        = "admin"
     private_key = var.ssh_private_key_pem
-    timeout     = "20m"
+    timeout     = "3m"
   }
 
   provisioner "file" {
@@ -251,7 +277,7 @@ resource "terraform_data" "pfsense_config" {
     ]
   }
 
-  depends_on = [aws_eip_association.pfsense]
+  depends_on = [terraform_data.pfsense_ready]
 }
 
 # --- Client profile ----------------------------------------------------------

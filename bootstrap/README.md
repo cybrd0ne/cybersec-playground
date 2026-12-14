@@ -9,6 +9,13 @@ CYBERSEC_PLAYGROUND_PROJECT=my-lab bash bootstrap/bootstrap.sh
 cd projects/my-lab && ./deploy.sh
 ```
 
+After a template changes, copy the templates into an existing project again
+(its settings, backend and bootstrap stack stay as they are):
+
+```bash
+CYBERSEC_PLAYGROUND_PROJECT=my-lab bash bootstrap/bootstrap.sh --update
+```
+
 ## What it does
 
 1. Checks for the AWS CLI (with working credentials), Terraform, `jq` and `curl`.

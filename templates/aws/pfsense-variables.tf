@@ -66,6 +66,16 @@ variable "ssh_private_key_pem" {
   sensitive   = true
 }
 
+variable "ssh_private_key_path" {
+  description = "File holding that private key, for the SSH readiness check"
+  type        = string
+}
+
+variable "aws_region" {
+  description = "Region of the instance (console log of the readiness check)"
+  type        = string
+}
+
 variable "pfsense_sg_id" {
   description = "Security group ID for pfSense"
   type        = string

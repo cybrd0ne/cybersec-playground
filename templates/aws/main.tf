@@ -176,6 +176,8 @@ module "pfsense" {
   instance_type           = var.pfsense_instance_type
   key_pair_name           = aws_key_pair.lab.key_name
   ssh_private_key_pem     = tls_private_key.ssh.private_key_pem
+  ssh_private_key_path    = local_sensitive_file.ssh_private_key.filename
+  aws_region              = var.aws_region
   pfsense_sg_id           = module.security_groups.pfsense_sg_id
   management_cidr         = var.management_cidr
   vpn_username            = var.vpn_username

@@ -12,6 +12,7 @@
  *                both checked with local_backed() before anything is applied
  *   firewall     OpenVPN on WAN, SSH and HTTPS on WAN from the management
  *                network, LAN, LAN2 and the VPN clients pass anywhere
+ *   sshguard     the management network on the login-protection pass list
  *
  * Exit 0 when everything was applied, 1 with the reason otherwise.
  */
@@ -265,6 +266,16 @@ $rules = array(
 config_set_path('filter/rule', array_merge($rules, lab_keep(config_get_path('filter/rule', array()))));
 lab_say("firewall: " . count($rules) . " rules");
 
+// --- login protection ----------------------------------------------------------------------
+// sshguard blocks an address after a few failed SSH or web logins; never the
+// management network, which provisions and administers this firewall.
+$pass_list = preg_split('/\s+/', trim((string)config_get_path('system/sshguard_whitelist', '')), -1, PREG_SPLIT_NO_EMPTY);
+if (!in_array('${management_cidr}', $pass_list, true)) {
+	$pass_list[] = '${management_cidr}';
+}
+config_set_path('system/sshguard_whitelist', implode(' ', $pass_list));
+lab_say("login protection: ${management_cidr} is never blocked");
+
 // --- apply ------------------------------------------------------------------------------
 write_config(LAB . " VPN lab configuration");
 // OpenVPN (Local Database) and the web interface authenticate against the
@@ -282,5 +293,8 @@ if (function_exists('services_unbound_configure')) {
 	services_unbound_configure();
 }
 filter_configure_sync();
+if (function_exists('system_syslogd_start')) {
+	system_syslogd_start(); // sshguard reads its pass list when syslogd (re)starts it
+}
 lab_say("applied");
 exit(0);

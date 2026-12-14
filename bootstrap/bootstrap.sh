@@ -5,6 +5,12 @@
 # bootstrap stack (state bucket, domain admin secret) and writes the lab's
 # backend.tf and terraform.tfvars. Then: cd projects/<name> && ./deploy.sh;
 # remove everything with ./destroy.sh.
+#
+# Usage: bash bootstrap/bootstrap.sh            create a project
+#        bash bootstrap/bootstrap.sh --update   copy the templates into an existing
+#                                               project again (after a template
+#                                               change); settings, backend and the
+#                                               bootstrap stack are left alone
 
 set -e  # Exit on any error
 
@@ -48,6 +54,7 @@ FILE_MAPPING_KEYS=(
 	"pfsense-outputs.tf"
 	"pfsense-config.php.tftpl"
 	"openvpn-client.ovpn.tftpl"
+	"pfsense-wait.sh"
 	# JuiceShop module
 	"juiceshop-main.tf"
 	"juiceshop-variables.tf"
@@ -90,6 +97,7 @@ FILE_MAPPING_VALUES=(
 	"modules/pfsense/outputs.tf"
 	"modules/pfsense/scripts/pfsense-config.php"
 	"modules/pfsense/scripts/openvpn-client.ovpn"
+	"modules/pfsense/scripts/wait-for-ssh.sh"
 	# JuiceShop module
 	"modules/juiceshop/main.tf"
 	"modules/juiceshop/variables.tf"
@@ -422,6 +430,21 @@ display_summary() {
     echo "The lab costs money while it runs: ./destroy.sh removes all of it."
 }
 
+# Copy the templates into an existing project again; nothing else changes.
+update_project() {
+    [[ -d templates ]] || cd ..
+    [[ -d templates ]] || { print_error "run this from the repository root"; exit 1; }
+    PROJECT_DIR="$(pwd)/projects/$PROJECT_NAME"
+    if [[ ! -f "$PROJECT_DIR/backend.tf" ]]; then
+        print_error "no project at $PROJECT_DIR (set CYBERSEC_PLAYGROUND_PROJECT, or run without --update to create one)"
+        exit 1
+    fi
+    organize_terraform_files
+    make_scripts_executable
+    print_success "Templates copied into $PROJECT_DIR. terraform.tfvars, backend.tf and bootstrap/ are unchanged."
+    echo "Next: cd $PROJECT_DIR && ./deploy.sh"
+}
+
 # Main execution
 main() {
     echo "========================================"
@@ -432,6 +455,11 @@ main() {
         print_error "CYBERSEC_PLAYGROUND_PROJECT must be 2-31 lower-case letters, digits or hyphens: '$PROJECT_NAME'"
         exit 1
     fi
+    if [[ "${1:-}" == "--update" ]]; then
+        update_project
+        return
+    fi
+    [[ -z "${1:-}" ]] || { print_error "unknown argument: $1 (only --update)"; exit 2; }
     check_prerequisites
     get_public_ip
     generate_password

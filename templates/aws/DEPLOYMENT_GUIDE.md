@@ -35,7 +35,9 @@ a username and password.
 ./deploy.sh            # terraform init, plan, asks, apply, prints the next steps
 ```
 
-The apply waits for pfSense to boot and configures it over SSH: interfaces,
+The apply waits for pfSense to boot (it reads the console log) and for SSH
+to answer, and stops with the reason after three SSH attempts 20 seconds apart.
+It then configures pfSense over SSH: interfaces,
 certificates, the OpenVPN server, the VPN user, firewall rules. It fails if
 OpenVPN is not listening afterwards, and `terraform apply` can be run again
 safely after a failure.
@@ -97,7 +99,9 @@ cancel it in the AWS Marketplace console if you will not deploy again.
 
 | Symptom | Look at |
 |---|---|
-| Apply stops at `terraform_data.pfsense_config` with a timeout | SSH from your address to `admin@<pfsense_public_ip>` with the SSH key; is `management_cidr` still your address? |
+| `pfsense-wait: FAILED: ... management_cidr is ...` | your address changed: put the address it names into `management_cidr` in `terraform.tfvars`, run `./deploy.sh` again |
+| `pfsense-wait: FAILED: ... pfSense blocks it` | open the EC2 serial console (an administrator enables it once: `aws ec2 enable-serial-console-access`), choose 8 (Shell): `pfctl -t sshguard -T show` lists blocked addresses, `pfctl -t sshguard -T flush` clears them; `pfctl -sr \| grep -E 'port = (ssh\|https)'` shows the WAN rules. Then run `./deploy.sh` again |
+| `pfsense-wait: FAILED: ... did not report 'Bootup complete'` | `aws ec2 get-console-output --instance-id <id> --latest --output text` |
 | `lab-config: ERROR ...` in the apply output | the message names the step; run `terraform apply` again after fixing it |
 | VPN connects, lab unreachable | pfSense: Status, OpenVPN and Firewall, Rules, OpenVPN; the security groups allow the VPN network |
 | Juice Shop not answering | `/var/log/juiceshop-setup.log`, `sudo docker logs juice-shop` on the host |
