@@ -58,7 +58,10 @@ terraform output -raw next_steps          # addresses of everything below
 
 The profile is self-contained: it carries the CA, a client certificate and
 key, the tls-auth key and the VPN username and password, so the client asks
-for nothing. The server requires both the certificate and the password. Keep
+for nothing. In Viscosity, a profile imported from an older version of this
+file hangs at "Authenticating": tick Edit, Authentication, "Use
+Username/Password authentication" (the stored credentials are then used).
+The server requires both the certificate and the password. Keep
 the file private (mode 600; `destroy.sh` removes it); `terraform output -raw
 vpn_password` shows the password if a client wants it typed.
 
@@ -108,6 +111,7 @@ cancel it in the AWS Marketplace console if you will not deploy again.
 | `pfsense-wait: FAILED: ... pfSense blocks it` | open the EC2 serial console (an administrator enables it once: `aws ec2 enable-serial-console-access`), choose 8 (Shell): `pfctl -t sshguard -T show` lists blocked addresses, `pfctl -t sshguard -T flush` clears them; `pfctl -sr \| grep -E 'port = (ssh\|https)'` shows the WAN rules. Then run `./deploy.sh` again |
 | `pfsense-wait: FAILED: ... did not report 'Bootup complete'` | `aws ec2 get-console-output --instance-id <id> --latest --output text` |
 | `lab-config: ERROR ...` in the apply output | the message names the step; run `terraform apply` again after fixing it |
+| VPN hangs at "Authenticating"; pfSense logs `Auth Username/Password was not provided by peer` | the client did not send the credentials: enable username/password authentication in the client (Viscosity: Edit, Authentication) |
 | VPN connects, lab unreachable | pfSense: Status, OpenVPN and Firewall, Rules, OpenVPN; the security groups allow the VPN network |
 | Juice Shop not answering | `/var/log/juiceshop-setup.log`, `sudo docker logs juice-shop` on the host |
 | Domain not ready | `C:\LabSetup\dc-setup.log`, `C:\LabSetup\dc-post-promotion.log` on the domain controller |

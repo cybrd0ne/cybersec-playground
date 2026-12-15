@@ -1,7 +1,8 @@
 # OpenVPN client profile for the ${environment} lab, written by Terraform.
 # Self-contained: CA, client certificate and key, tls-auth key, username and
-# password. Import it into Tunnelblick or OpenVPN Connect and connect; treat
-# the file like a private key. Only the lab subnets go through the tunnel.
+# password. Import it into Viscosity, Tunnelblick or OpenVPN Connect and
+# connect; treat the file like a private key.
+# Only the lab subnets go through the tunnel.
 client
 dev tun
 proto ${proto}
@@ -26,6 +27,10 @@ ${client_key}</key>
 key-direction 1
 <tls-auth>
 ${tls_auth_key}</tls-auth>
+# Viscosity keeps the inline block below but enables username and password
+# authentication only when it sees the plain directive; OpenVPN itself uses
+# the inline block, which comes last.
+auth-user-pass
 <auth-user-pass>
 ${vpn_username}
 ${vpn_password}

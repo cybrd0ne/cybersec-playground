@@ -165,7 +165,7 @@ EOF
       printf 'verify.local: SKIP pfsense-config.php.tftpl: php is not installed\n'
     fi
 
-    for d in client remote-cert-tls verify-x509-name '<ca>' '<cert>' '<key>' '<tls-auth>' 'key-direction 1' '<auth-user-pass>' '</auth-user-pass>'; do
+    for d in client remote-cert-tls verify-x509-name '<ca>' '<cert>' '<key>' '<tls-auth>' 'key-direction 1' 'auth-user-pass' '<auth-user-pass>' '</auth-user-pass>'; do
       grep -qF -- "${d}" "${render}/ovpn.out" || fail "openvpn-client.ovpn.tftpl: the profile has no '${d}'"
     done
     printf 'verify.local: PASS openvpn-client.ovpn.tftpl (required directives)\n'
