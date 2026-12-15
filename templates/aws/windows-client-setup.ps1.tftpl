@@ -1,116 +1,78 @@
-<persist>true</persist>
 <powershell>
-# Windows Client Setup Script
-# This script joins a Windows machine to the domain
+# Windows client setup (Windows Server 2022 as a domain member), run once by
+# EC2Launch as user data. Rendered by templatefile() in the windows module.
+#
+#   1. read the domain admin password from Secrets Manager (retries until the
+#      instance reaches the internet through pfSense)
+#   2. use the domain controller as DNS server and wait until it serves the
+#      domain (up to 90 minutes: the DC promotes and reboots first)
+#   3. join the domain (retries) and reboot
+#
+# Log: C:\LabSetup\client-setup.log
 
-$ErrorActionPreference = "Stop"
+$ErrorActionPreference = 'Stop'
+New-Item -Path 'C:\LabSetup' -ItemType Directory -Force | Out-Null
+Start-Transcript -Path 'C:\LabSetup\client-setup.log' -Append
 
-# Create log directory
-New-Item -Path "C:\ClientSetup" -ItemType Directory -Force
-Start-Transcript -Path "C:\ClientSetup\client-setup.log" -Append
+function Get-DomainAdminPassword {
+    Import-Module AWSPowerShell -ErrorAction SilentlyContinue
+    for ($i = 1; $i -le 120; $i++) {
+        try {
+            if (Get-Command Get-SECSecretValue -ErrorAction SilentlyContinue) {
+                $json = (Get-SECSecretValue -SecretId '${secret_arn}' -Region '${region}').SecretString
+            } else {
+                $json = & aws secretsmanager get-secret-value --secret-id '${secret_arn}' --region '${region}' --query SecretString --output text
+                if ($LASTEXITCODE -ne 0) { throw "aws cli exit $LASTEXITCODE" }
+            }
+            return ($json | ConvertFrom-Json).password
+        } catch {
+            Write-Output "secret not readable yet (attempt $i): $($_.Exception.Message)"
+            Start-Sleep -Seconds 15
+        }
+    }
+    throw 'cannot read the domain admin password from Secrets Manager after 30 minutes'
+}
 
 try {
-    Write-Output "Starting Windows Client setup at $(Get-Date)"
-    
-    # Wait for domain controller to be ready
-    Write-Output "Waiting for Domain Controller to be available..."
-    $maxWaitTime = 30 # minutes
-    $waitInterval = 60 # seconds
-    $waitCount = 0
-    
-    do {
-        Start-Sleep -Seconds $waitInterval
-        $waitCount++
-        $dcReachable = Test-NetConnection -ComputerName "${domain_controller_ip}" -Port 53 -ErrorAction SilentlyContinue
-        Write-Output "Checking DC availability (attempt $waitCount/$($maxWaitTime))... $($dcReachable.TcpTestSucceeded)"
-        
-        if ($waitCount -ge $maxWaitTime) {
-            throw "Domain Controller is not reachable after $maxWaitTime minutes"
-        }
-    } while (-not $dcReachable.TcpTestSucceeded)
-    
-    Write-Output "Domain Controller is reachable!"
-
-    # Configure network route through pfSense (optional, AWS handles routing)
-    Write-Output "Configuring network routing..."
-    try {
-	Get-NetRoute -DestinationPrefix "0.0.0.0/0" -ErrorAction SilentlyContinue | Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue
-        New-NetRoute -DestinationPrefix "0.0.0.0/0" -NextHop "${pfsense_ip}" -InterfaceAlias "Ethernet" -ErrorAction SilentlyContinue
-        Write-Output "Default route updated to use pfSense gateway: ${pfsense_ip}"
-    } catch {
-        Write-Warning "Could not configure custom route, using default AWS routing"
+    Write-Output "client setup started $(Get-Date -Format o)"
+    # Safe to run again (EC2Launch may repeat a script interrupted by a reboot).
+    if ((Get-CimInstance Win32_ComputerSystem).PartOfDomain) {
+        Write-Output 'already in a domain; nothing to do'
+        return
     }
+    $password = Get-DomainAdminPassword
+    $secure = ConvertTo-SecureString $password -AsPlainText -Force
+    $credential = New-Object System.Management.Automation.PSCredential('Administrator@${domain_name}', $secure)
 
-    # Configure DNS to point to Domain Controller
-    Write-Output "Configuring DNS settings..."
-    $networkAdapter = Get-NetAdapter | Where-Object {$_.Status -eq "Up"} | Select-Object -First 1
-    Write-Output "Setting DNS on adapter: $($networkAdapter.Name)"
-    Set-DnsClientServerAddress -InterfaceIndex $networkAdapter.ifIndex -ServerAddresses "${domain_controller_ip}"
-    
-    # Clear DNS cache
-    ipconfig /flushdns
-    
-    # Test DNS resolution
-    Write-Output "Testing DNS resolution for domain..."
-    try {
-        $dnsTest = Resolve-DnsName -Name "${domain_name}" -ErrorAction SilentlyContinue
-        if ($dnsTest) {
-            Write-Output "DNS resolution successful"
-        } else {
-            Write-Warning "DNS resolution failed, but continuing with domain join"
-        }
-    } catch {
-        Write-Warning "DNS test failed: $($_.Exception.Message)"
+    $adapter = Get-NetAdapter | Where-Object { $_.Status -eq 'Up' } | Select-Object -First 1
+    Set-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -ServerAddresses '${domain_controller_ip}'
+
+    $ready = $false
+    for ($i = 1; $i -le 180; $i++) {
+        Clear-DnsClientCache
+        $ldap = Test-NetConnection -ComputerName '${domain_controller_ip}' -Port 389 -WarningAction SilentlyContinue
+        $srv = Resolve-DnsName -Name '_ldap._tcp.dc._msdcs.${domain_name}' -Type SRV -ErrorAction SilentlyContinue
+        if ($ldap.TcpTestSucceeded -and $srv) { $ready = $true; break }
+        Write-Output "domain controller not ready yet (attempt $i)"
+        Start-Sleep -Seconds 30
     }
+    if (-not $ready) { throw 'the domain controller did not serve ${domain_name} within 90 minutes' }
 
-
-    # Wait a bit more for AD to be fully ready
-    Write-Output "Waiting additional time for Active Directory to be fully initialized..."
-    Start-Sleep -Seconds 300 # 5 minutes
-
-    # Join domain
-    Write-Output "Attempting to join domain ${domain_name}..."
-    $securePassword = ConvertTo-SecureString "${domain_admin_password}" -AsPlainText -Force
-    $credential = New-Object System.Management.Automation.PSCredential("${domain_name}\Administrator", $securePassword)
-    
-    # Alternative credential format
-    $altCredential = New-Object System.Management.Automation.PSCredential("Administrator@${domain_name}", $securePassword)
-    
-    try {
-        Add-Computer -DomainName "${domain_name}" -Credential $credential -Force -ErrorAction Stop
-        Write-Output "Successfully joined domain with primary credential format"
-    } catch {
-        Write-Warning "Primary credential format failed: $($_.Exception.Message)"
+    for ($i = 1; $i -le 10; $i++) {
         try {
-            Add-Computer -DomainName "${domain_name}" -Credential $altCredential -Force -ErrorAction Stop
-            Write-Output "Successfully joined domain with alternative credential format"
+            Add-Computer -DomainName '${domain_name}' -Credential $credential -Force -ErrorAction Stop
+            Write-Output 'joined ${domain_name}; restarting'
+            Restart-Computer -Force
+            break
         } catch {
-            Write-Error "Both credential formats failed. Domain join unsuccessful."
-            throw $_
+            Write-Output "domain join failed (attempt $i): $($_.Exception.Message)"
+            Start-Sleep -Seconds 60
         }
     }
-
-    Write-Output "Domain join completed successfully!"
-    Write-Output "System will restart automatically to complete domain join process"
-    
-    # Schedule restart
-    shutdown /r /t 60 /c "Restarting to complete domain join"
-    
 } catch {
-    Write-Error "Error during client setup: $($_.Exception.Message)"
-    Write-Output "Stack trace: $($_.Exception.StackTrace)"
-    
-    # Log error details
-    $errorDetails = @{
-        Error = $_.Exception.Message
-        StackTrace = $_.Exception.StackTrace
-        Timestamp = Get-Date
-        DCReachable = $(Test-NetConnection -ComputerName "${domain_controller_ip}" -Port 53 -ErrorAction SilentlyContinue).TcpTestSucceeded
-    }
-    $errorDetails | ConvertTo-Json | Out-File "C:\ClientSetup\error.json"
-    
+    Write-Output "client setup failed: $($_.Exception.Message)"
+    $_ | Out-String | Set-Content -Path 'C:\LabSetup\client-setup-error.txt'
 } finally {
-    Write-Output "Windows Client setup process finished at $(Get-Date)"
     Stop-Transcript
 }
 </powershell>

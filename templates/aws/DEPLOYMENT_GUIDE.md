@@ -1,122 +1,119 @@
-# Cybersecurity Playground Deployment Guide
+# Lab deployment guide
 
-## File Organization Structure
+How to create the lab, connect to it over OpenVPN, and remove it. This file
+is copied into every lab project as `docs/DEPLOYMENT_GUIDE.md`; the commands
+run from the lab project directory (`projects/<name>/`) that
+`bootstrap/bootstrap.sh` created.
 
-Create the following directory structure for your Terraform project:
+## What gets created
 
-```
-project/
-├── main.tf                     # Main configuration file
-├── variables.tf                # Main variables file
-├── outputs.tf                  # Main outputs file
-├── terraform.tfvars.example    # Example configuration file
-├── README.md                   # Project documentation
-├── modules/
-│   ├── network/
-│   │   ├── main.tf            # Network module (network-main.tf)
-│   │   ├── variables.tf       # Network variables (network-variables.tf)
-│   │   └── outputs.tf         # Network outputs (network-outputs.tf)
-│   ├── security/
-│   │   ├── main.tf            # Security groups (security-main.tf)
-│   │   ├── variables.tf       # Security variables (security-variables.tf)
-│   │   └── outputs.tf         # Security outputs (security-outputs.tf)
-│   ├── pfsense/
-│   │   ├── main.tf            # pfSense deployment (pfsense-main.tf)
-│   │   ├── variables.tf       # pfSense variables (pfsense-variables.tf)
-│   │   ├── outputs.tf         # pfSense outputs (pfsense-outputs.tf)
-│   │   └── scripts/
-│   │       └── pfsense-config.sh  # pfSense configuration script
-│   ├── juiceshop/
-│   │   ├── main.tf            # JuiceShop deployment (juiceshop-main.tf)
-│   │   ├── variables.tf       # JuiceShop variables (juiceshop-variables.tf)
-│   │   ├── outputs.tf         # JuiceShop outputs (juiceshop-outputs.tf)
-│   │   └── scripts/
-│   │       └── juiceshop-setup.sh  # JuiceShop setup script
-│   └── windows/
-│       ├── main.tf            # Windows AD deployment (windows-main.tf)
-│       ├── variables.tf       # Windows variables (windows-variables.tf)
-│       ├── outputs.tf         # Windows outputs (windows-outputs.tf)
-│       └── scripts/
-│           ├── dc-setup.ps1   # Domain Controller setup script
-│           └── client-setup.ps1  # Windows client setup script
-└── .gitignore                 # Git ignore file (optional)
-```
+| Part | Where | Notes |
+|---|---|---|
+| pfSense Plus | public subnet, Elastic IP | firewall, NAT for the private subnets, OpenVPN server |
+| OWASP Juice Shop | private subnet 1, `.20` | Docker on Amazon Linux 2023, port 3000 |
+| Domain controller | private subnet 2, `.30` | new forest, DNS |
+| Windows client | private subnet 2, `.20` | joins the domain |
+| Key pair, VPN PKI, passwords | Terraform | the SSH key and VPN profile are written next to `main.tf` |
 
-## Quick Setup Commands
+Only pfSense has a public address. Its SSH and web interface accept
+connections from `management_cidr` (your address) only; OpenVPN accepts
+connections from anywhere and authenticates with the CA, the tls-auth key and
+a username and password.
 
-Manual setup guided by following commands or alternative use the provided bootstrap script called from repo root folder ```./booststrap\bootstrap.sh```..
+## Before the first deploy
 
-### 1. Create Directory Structure
+- A subscription to **pfSense Plus** in the AWS Marketplace, accepted once
+  for the account. Without it the apply fails when it launches pfSense.
+- `terraform` 1.11 or later, the AWS CLI with credentials, and an OpenVPN
+  client (Tunnelblick or OpenVPN Connect on macOS). The repository's
+  `bootstrap/lab-user.sh` creates a temporary IAM user limited to one lab;
+  see its `bootstrap/README.md`.
+
+## Deploy
+
 ```bash
-mkdir -p project/modules/{network,security,pfsense,juiceshop,windows}/scripts
-cd project
+./deploy.sh            # terraform init, plan, asks, apply, prints the next steps
 ```
 
-### 2. Place Files in Correct Locations
-Move the downloaded files to their respective locations as shown in the table above.
+The apply waits for pfSense to boot (it reads the console log) and for SSH
+to answer, and stops with the reason after three SSH attempts 20 seconds apart.
+It then configures pfSense over SSH: interfaces,
+certificates, the OpenVPN server, the VPN user, firewall rules. It fails if
+OpenVPN is not listening afterwards, and `terraform apply` can be run again
+safely after a failure.
 
-### 3. Make Scripts Executable
+| Ready | About |
+|---|---|
+| VPN | when the apply finishes (10-15 minutes) |
+| Juice Shop | 5 minutes later (it waits for internet access through pfSense, then pulls the image) |
+| Domain controller | 30-45 minutes (promotion and reboot) |
+| Windows client in the domain | after the domain controller, plus a reboot |
+
+## Connect
+
 ```bash
-chmod +x modules/pfsense/scripts/pfsense-config.sh
-chmod +x modules/juiceshop/scripts/juiceshop-setup.sh
+terraform output vpn_profile_path         # import this .ovpn into Tunnelblick or OpenVPN Connect
+terraform output -raw next_steps          # addresses of everything below
 ```
 
-### 4. Create Configuration File
+The profile is self-contained: it carries the CA, a client certificate and
+key, the tls-auth key and the VPN username and password, so the client asks
+for nothing. In Viscosity, a profile imported from an older version of this
+file hangs at "Authenticating": tick Edit, Authentication, "Use
+Username/Password authentication" (the stored credentials are then used).
+The server requires both the certificate and the password. Keep
+the file private (mode 600; `destroy.sh` removes it); `terraform output -raw
+vpn_password` shows the password if a client wants it typed.
+
+Over the VPN (only the lab subnets go through the tunnel):
+
+| Target | How |
+|---|---|
+| Juice Shop | `http://10.0.2.20:3000` |
+| Domain controller, Windows client | RDP to `10.0.3.30`, `10.0.3.20` as `<domain>\Administrator` |
+| Juice Shop shell | `ssh -i <environment>-ssh.pem ec2-user@10.0.2.20` |
+| pfSense web interface | `https://<pfsense_public_ip>` from your address, user `admin`, `terraform output -raw pfsense_admin_password` |
+
+The domain administrator password is in the bootstrap stack's secret:
+
 ```bash
-cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars with your specific values
+terraform -chdir=bootstrap output -raw get_domain_password | sh
 ```
 
-### 5. Initialize and Deploy
+The VPN pushes the domain controller (then pfSense) as DNS server and the
+domain as search domain, so domain names resolve once the domain controller
+is up.
+
+## Remove everything
+
 ```bash
-# Initialize Terraform
-terraform init
-
-# Plan deployment
-terraform plan
-
-# Apply configuration
-terraform apply
+./destroy.sh                 # the lab, then the bootstrap stack; asks for the environment name
+./destroy.sh --keep-bootstrap  # the lab only (the state bucket and domain secret stay, about USD 0.40 a month)
+./destroy.sh --dry-run       # what would be destroyed or swept
 ```
 
-## Prerequisites Checklist
+`destroy.sh` runs `terraform destroy` (retried once), then deletes anything
+still tagged with the lab's `Environment` that costs money: instances,
+Elastic IPs, volumes, network interfaces, the lab's key pair and credentials
+secret. It then destroys the bootstrap stack (the state bucket with every
+object version, the domain secret, its IAM role and SSM parameters) and lists
+whatever AWS still reports with the lab's tags. Secrets are deleted without
+a recovery window.
 
-- [ ] AWS CLI installed and configured
-- [ ] Terraform v1.13+ installed
-- [ ] EC2 Key Pair created in AWS
-- [ ] Appropriate AWS permissions (EC2, VPC, IAM)
-- [ ] Updated `terraform.tfvars` with your values
+The Marketplace subscription costs nothing while no pfSense instance runs;
+cancel it in the AWS Marketplace console if you will not deploy again.
 
-## Important Notes
+## Troubleshooting
 
-1. **Security**: Update `management_cidr` in `terraform.tfvars` to your specific IP address
-2. **Key Pair**: Create an EC2 Key Pair before running Terraform
-3. **Domain Password**: Use a strong password for the Active Directory domain administrator
-4. **Region**: Ensure you're deploying to the correct AWS region
-5. **Costs**: Review the estimated costs before deployment (~$90/month for all resources)
-
-## Post-Deployment Steps
-
-1. **pfSense Configuration**: Access web interface at the public IP and complete setup
-2. **Port Forwarding**: Configure port forwarding rules in pfSense for applications
-3. **Testing**: Verify connectivity to JuiceShop and Windows machines through pfSense
-4. **Domain Management**: Access Domain Controller for Active Directory administration
-
-## Cleanup
-
-To destroy all resources:
-```bash
-terraform destroy
-```
-
-This will remove all AWS resources and stop incurring charges.
-
-## Support
-
-If you encounter issues:
-1. Check the AWS CloudFormation console for detailed error messages
-2. Review EC2 instance logs through Systems Manager Session Manager
-3. Verify security group rules and network connectivity
-4. Ensure your AWS account has sufficient service limits
-
-Happy learning! 🎓🔐
+| Symptom | Look at |
+|---|---|
+| `pfsense-wait: FAILED: ... management_cidr is ...` | your address changed: put the address it names into `management_cidr` in `terraform.tfvars`, run `./deploy.sh` again |
+| `pfsense-wait: FAILED: ... pfSense blocks it` | open the EC2 serial console (an administrator enables it once: `aws ec2 enable-serial-console-access`), choose 8 (Shell): `pfctl -t sshguard -T show` lists blocked addresses, `pfctl -t sshguard -T flush` clears them; `pfctl -sr \| grep -E 'port = (ssh\|https)'` shows the WAN rules. Then run `./deploy.sh` again |
+| `pfsense-wait: FAILED: ... did not report 'Bootup complete'` | `aws ec2 get-console-output --instance-id <id> --latest --output text` |
+| `lab-config: ERROR ...` in the apply output | the message names the step; run `terraform apply` again after fixing it |
+| VPN hangs at "Authenticating"; pfSense logs `Auth Username/Password was not provided by peer` | the client did not send the credentials: enable username/password authentication in the client (Viscosity: Edit, Authentication) |
+| VPN connects, lab unreachable | pfSense: Status, OpenVPN and Firewall, Rules, OpenVPN; the security groups allow the VPN network |
+| Juice Shop not answering | `/var/log/juiceshop-setup.log`, `sudo docker logs juice-shop` on the host |
+| Domain not ready | `C:\LabSetup\dc-setup.log`, `C:\LabSetup\dc-post-promotion.log` on the domain controller |
+| Client not in the domain | `C:\LabSetup\client-setup.log` on the client |
+| Windows password for the first login | client: EC2 console, Connect, RDP client, Get password, with `<environment>-ssh.pem`; domain controller: the domain administrator password (its setup replaces the local one) |
