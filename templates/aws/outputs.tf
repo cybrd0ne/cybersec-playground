@@ -31,7 +31,7 @@ output "vpn_username" {
 }
 
 output "vpn_password" {
-  description = "VPN password: terraform output -raw vpn_password"
+  description = "VPN password (also inside the profile): terraform output -raw vpn_password"
   value       = module.pfsense.vpn_password
   sensitive   = true
 }
@@ -75,8 +75,8 @@ output "domain_name" {
 output "next_steps" {
   description = "How to connect"
   value       = <<-EOT
-    1. terraform output -raw vpn_password       (user: ${var.vpn_username})
-    2. import ${module.pfsense.vpn_profile_path} into Tunnelblick or OpenVPN Connect and connect
+    1. import ${module.pfsense.vpn_profile_path} into Tunnelblick or OpenVPN Connect
+    2. connect: the profile carries the certificate and the credentials (user ${var.vpn_username})
     3. Juice Shop: http://${module.juiceshop.juiceshop_private_ip}:3000 (ready about 5 minutes after apply)
     4. RDP to ${module.windows_ad.domain_controller_private_ip} (DC) or ${module.windows_ad.windows_client_private_ip} (client) as ${var.domain_name}\Administrator
        (the domain is ready about 30-45 minutes after apply; the client joins after that)

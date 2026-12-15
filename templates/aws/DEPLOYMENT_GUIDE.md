@@ -52,10 +52,15 @@ safely after a failure.
 ## Connect
 
 ```bash
-terraform output -raw vpn_password        # the VPN user is in terraform.tfvars (vpn_username)
 terraform output vpn_profile_path         # import this .ovpn into Tunnelblick or OpenVPN Connect
 terraform output -raw next_steps          # addresses of everything below
 ```
+
+The profile is self-contained: it carries the CA, a client certificate and
+key, the tls-auth key and the VPN username and password, so the client asks
+for nothing. The server requires both the certificate and the password. Keep
+the file private (mode 600; `destroy.sh` removes it); `terraform output -raw
+vpn_password` shows the password if a client wants it typed.
 
 Over the VPN (only the lab subnets go through the tunnel):
 

@@ -1,7 +1,7 @@
 # OpenVPN client profile for the ${environment} lab, written by Terraform.
-# Import it into Tunnelblick or OpenVPN Connect; sign in with the VPN user
-# (terraform output vpn_username, terraform output -raw vpn_password).
-# Only the lab subnets are routed through the tunnel.
+# Self-contained: CA, client certificate and key, tls-auth key, username and
+# password. Import it into Tunnelblick or OpenVPN Connect and connect; treat
+# the file like a private key. Only the lab subnets go through the tunnel.
 client
 dev tun
 proto ${proto}
@@ -13,13 +13,20 @@ persist-tun
 tls-client
 remote-cert-tls server
 verify-x509-name "${server_cn}" name
-auth-user-pass
 auth SHA256
 data-ciphers AES-256-GCM:AES-128-GCM:CHACHA20-POLY1305
 data-ciphers-fallback AES-256-CBC
 verb 3
 <ca>
 ${ca_pem}</ca>
+<cert>
+${client_cert}</cert>
+<key>
+${client_key}</key>
 key-direction 1
 <tls-auth>
 ${tls_auth_key}</tls-auth>
+<auth-user-pass>
+${vpn_username}
+${vpn_password}
+</auth-user-pass>

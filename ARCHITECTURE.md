@@ -67,8 +67,10 @@ flowchart LR
    `<environment>-vpn.ovpn` and `<environment>-ssh.pem` next to `main.tf`.
    Juice Shop and the Windows hosts wait for internet access through pfSense;
    the Windows hosts then read the domain admin password from Secrets Manager.
-3. **Use the lab.** The person imports the profile into an OpenVPN client,
-   signs in as the VPN user and reaches the private subnets. VPN clients get
+3. **Use the lab.** The person imports the profile into an OpenVPN client and
+   connects; the profile carries a client certificate and the VPN user's
+   credentials, and the server requires both. The person reaches the private
+   subnets. VPN clients get
    the domain controller and pfSense as DNS servers.
 4. **Remove the lab.** `./destroy.sh` destroys the lab, sweeps billable
    leftovers tagged with the lab's `Environment`, destroys the bootstrap stack

@@ -2,7 +2,9 @@
 # needs. Terraform generates the PKI, the tls-auth key and the passwords;
 # one provisioner applies them to pfSense over SSH (scripts/pfsense-config.php)
 # and fails the apply unless OpenVPN is listening afterwards. The client
-# profile is written next to the Terraform files and removed on destroy.
+# profile is written next to the Terraform files and removed on destroy. It
+# holds everything a client needs (CA, client certificate and key, tls-auth
+# key, username and password): mode 600, ignored by git.
 
 locals {
   wan_ip  = cidrhost(var.public_subnet_cidr, 10)
@@ -58,6 +60,30 @@ resource "tls_locally_signed_cert" "vpn_server" {
   ca_cert_pem           = tls_self_signed_cert.vpn_ca.cert_pem
   validity_period_hours = 24 * 365 * 2
   allowed_uses          = ["digital_signature", "key_encipherment", "server_auth"]
+}
+
+# The VPN client's certificate: the server requires it as well as the
+# username and password (mode server_tls_user).
+resource "tls_private_key" "vpn_client" {
+  algorithm = "RSA"
+  rsa_bits  = 2048
+}
+
+resource "tls_cert_request" "vpn_client" {
+  private_key_pem = tls_private_key.vpn_client.private_key_pem
+
+  subject {
+    common_name  = var.vpn_username
+    organization = "Cybersecurity Lab"
+  }
+}
+
+resource "tls_locally_signed_cert" "vpn_client" {
+  cert_request_pem      = tls_cert_request.vpn_client.cert_request_pem
+  ca_private_key_pem    = tls_private_key.vpn_ca.private_key_pem
+  ca_cert_pem           = tls_self_signed_cert.vpn_ca.cert_pem
+  validity_period_hours = 24 * 365 * 2
+  allowed_uses          = ["digital_signature", "key_encipherment", "client_auth"]
 }
 
 resource "random_id" "tls_auth" {
@@ -293,6 +319,10 @@ resource "local_sensitive_file" "vpn_profile" {
     server_cn    = local.server_cn
     ca_pem       = tls_self_signed_cert.vpn_ca.cert_pem
     tls_auth_key = local.tls_auth_key
+    client_cert  = tls_locally_signed_cert.vpn_client.cert_pem
+    client_key   = tls_private_key.vpn_client.private_key_pem
+    vpn_username = var.vpn_username
+    vpn_password = random_password.vpn_user.result
   })
 
   depends_on = [terraform_data.pfsense_config]

@@ -122,6 +122,8 @@ output "ovpn" {
     environment = "lab", remote = "192.0.2.10", port = 1194, proto = "udp4", server_cn = "lab-openvpn-server",
     ca_pem = "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n",
     tls_auth_key = "-----BEGIN OpenVPN Static key V1-----\n00\n-----END OpenVPN Static key V1-----\n",
+    client_cert = "placeholder client certificate\n", client_key = "placeholder client key\n",
+    vpn_username = "trainee", vpn_password = "example-password",
   })
 }
 output "dc" {
@@ -163,7 +165,7 @@ EOF
       printf 'verify.local: SKIP pfsense-config.php.tftpl: php is not installed\n'
     fi
 
-    for d in client remote-cert-tls verify-x509-name auth-user-pass '<ca>' '<tls-auth>' 'key-direction 1'; do
+    for d in client remote-cert-tls verify-x509-name '<ca>' '<cert>' '<key>' '<tls-auth>' 'key-direction 1' '<auth-user-pass>' '</auth-user-pass>'; do
       grep -qF -- "${d}" "${render}/ovpn.out" || fail "openvpn-client.ovpn.tftpl: the profile has no '${d}'"
     done
     printf 'verify.local: PASS openvpn-client.ovpn.tftpl (required directives)\n'
